@@ -27,13 +27,14 @@ fi
 export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland}"
 
 # Configure labwc window rules so Wayland splits top/bottom deterministically
-if pgrep -x labwc >/dev/null 2>&1 || [[ -d "$HOME/.config/labwc" ]]; then
+LABWC_PID="$(pgrep -x labwc | head -n1 || true)"
+if [[ -n "$LABWC_PID" ]] || [[ -d "$HOME/.config/labwc" ]]; then
   python "$PROJECT_DIR/scripts/configure_labwc_split.py" \
     --width "$SCR_W" \
     --height "$SCR_H" \
     --top-height "$TOP_H"
-  if command -v labwc >/dev/null 2>&1; then
-    labwc --reconfigure || true
+  if [[ -n "$LABWC_PID" ]]; then
+    LABWC_PID="$LABWC_PID" labwc --reconfigure || kill -HUP "$LABWC_PID" || true
   fi
 fi
 
