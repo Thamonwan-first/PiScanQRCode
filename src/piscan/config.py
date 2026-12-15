@@ -71,6 +71,7 @@ class ApiConfig:
     enabled: bool = True
     url: str = "http://127.0.0.1:8080/api/prize/claim"
     method: str = "POST"
+    body_format: str = "json"  # "json" | "form"
     headers: dict[str, str] = field(default_factory=dict)
     timeout_sec: float = 5.0
     device_id: str = "pi5-kiosk-01"

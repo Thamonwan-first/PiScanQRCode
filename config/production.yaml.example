@@ -42,6 +42,7 @@ api:
   enabled: false            # Set to true after entering the real API URL below (or in .env)
   url: "https://your-domain.com/api/prize/claim"
   method: "POST"
+  body_format: "json"       # "json" for REST API, or "form" for HTML form-urlencoded
   headers: {}
   timeout_sec: 5.0
   device_id: "pi5-booth-01"

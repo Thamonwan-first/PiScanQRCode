@@ -75,13 +75,15 @@ class PrizeApiClient:
             body.update(self._config.extra_fields)
 
         method = self._config.method.upper()
+        use_form = self._config.body_format.lower() == "form"
+        send_kwargs: dict[str, Any] = {"data": body} if use_form else {"json": body}
         try:
             if method == "GET":
                 resp = self._client.get(self._config.url, params=body)
             elif method == "PUT":
-                resp = self._client.put(self._config.url, json=body)
+                resp = self._client.put(self._config.url, **send_kwargs)
             else:
-                resp = self._client.post(self._config.url, json=body)
+                resp = self._client.post(self._config.url, **send_kwargs)
         except httpx.RequestError as exc:
             logger.warning("API request failed for scan %s: %s", record.id, exc)
             return ApiClaimResult(

@@ -148,3 +148,23 @@ def test_api_error_branches_and_manual_retry_past_max(tmp_path) -> None:
 
     client.close()
     store.close()
+
+
+def test_api_client_form_body_format(tmp_path) -> None:
+    store = SQLiteStore(tmp_path / "form.db")
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["content_type"] = request.headers.get("content-type", "")
+        captured["body"] = request.content.decode("utf-8")
+        return httpx.Response(200, json={"success": True, "winner_name": "Form OK"})
+
+    cfg = ApiConfig(enabled=True, url="https://api.test/form", body_format="form", payload_field="ticket_id")
+    client = PrizeApiClient(cfg, transport=httpx.MockTransport(handler))
+    rec = store.insert_scan("T-999", "reticle")
+    res = client.submit_claim(rec)
+    assert res.sync_status == "claimed"
+    assert "application/x-www-form-urlencoded" in captured["content_type"]
+    assert "ticket_id=T-999" in captured["body"]
+    client.close()
+    store.close()
