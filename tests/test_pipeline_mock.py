@@ -10,7 +10,7 @@ from piscan.actions.keyboard import KeyboardTyper
 from piscan.ai.base import Detection
 from piscan.ai.mock_detector import MockDetector
 from piscan.camera.mock_backend import MockCameraBackend, generate_synthetic_qr_frame
-from piscan.config import AppConfig
+from piscan.config import AppConfig, KeyboardConfig, WebConfig
 from piscan.pipeline.scanner_service import ScannerPipeline
 from piscan.storage.sqlite_store import SQLiteStore
 
@@ -19,6 +19,14 @@ def test_end_to_end_pipeline_mock(tmp_path) -> None:
     cfg = AppConfig()
     cfg.storage.db_path = str(tmp_path / "e2e.db")
     cfg.actions.beep_enabled = False
+    cfg.web = WebConfig(cdp_port=0)
+    cfg.keyboard = KeyboardConfig(
+        enabled=True,
+        backend="wtype",
+        press_enter=True,
+        esc_before_type=True,
+        auto_esc_delay_sec=0.0,
+    )
 
     frame = generate_synthetic_qr_frame(payload="STAR-CHECK-777", size=(1280, 720))
     camera = MockCameraBackend(cfg.camera, static_frames=[frame])
@@ -30,6 +38,7 @@ def test_end_to_end_pipeline_mock(tmp_path) -> None:
     typed_cmds: list[list[str]] = []
     typer = KeyboardTyper(
         cfg.keyboard,
+        web_config=cfg.web,
         runner=lambda cmd, **kw: typed_cmds.append(cmd) or subprocess.CompletedProcess(cmd, 0),
         which=lambda name: "/usr/bin/wtype" if name == "wtype" else None,
     )
@@ -52,10 +61,11 @@ def test_end_to_end_pipeline_mock(tmp_path) -> None:
     assert snap.qr_results[0].payload == "STAR-CHECK-777"
 
     deadline = time.monotonic() + 2.0
-    while len(typed_cmds) < 2 and time.monotonic() < deadline:
+    while len(typed_cmds) < 3 and time.monotonic() < deadline:
         time.sleep(0.02)
 
     assert typed_cmds == [
+        ["/usr/bin/wtype", "-k", "Escape"],
         ["/usr/bin/wtype", "--", "STAR-CHECK-777"],
         ["/usr/bin/wtype", "-k", "Return"],
     ]

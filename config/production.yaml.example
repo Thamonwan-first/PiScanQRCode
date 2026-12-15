@@ -39,10 +39,18 @@ storage:
   db_path: "data/scans.db"
   max_history_ui: 25
 
+web:
+  url: "https://webapp.slri.or.th/newyear2027/Administrator/star-check"
+  cdp_port: 9222            # Chromium remote debugging port for hands-free input auto-focus
+  input_selector: ""        # Optional CSS selector (blank = first visible text input)
+  clear_before_type: true
+
 keyboard:
-  enabled: true             # Auto-type decoded QR payload into active browser input box
-  backend: "auto"           # "auto" | "wtype" | "ydotool" | "none"
+  enabled: true             # Auto-type decoded QR payload into web input box
+  backend: "auto"           # "auto" (CDP -> wtype -> ydotool) | "cdp" | "wtype" | "ydotool" | "none"
   press_enter: true
+  esc_before_type: true     # Press Esc right before typing if a previous popup is still open
+  auto_esc_delay_sec: 5.0   # Auto-press Esc 5s after scanning to close the result popup
 
 actions:
   beep_enabled: true

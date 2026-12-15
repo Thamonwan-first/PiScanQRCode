@@ -62,8 +62,18 @@ class StorageConfig:
 @dataclass
 class KeyboardConfig:
     enabled: bool = True
-    backend: str = "auto"  # "auto" | "wtype" | "ydotool" | "none"
+    backend: str = "auto"  # "auto" | "cdp" | "wtype" | "ydotool" | "none"
     press_enter: bool = True
+    esc_before_type: bool = True
+    auto_esc_delay_sec: float = 5.0
+
+
+@dataclass
+class WebConfig:
+    url: str = "https://webapp.slri.or.th/newyear2027/Administrator/star-check"
+    cdp_port: int = 9222
+    input_selector: str = ""
+    clear_before_type: bool = True
 
 
 @dataclass
@@ -81,6 +91,7 @@ class AppConfig:
     hailo: HailoConfig = field(default_factory=HailoConfig)
     qr: QRConfig = field(default_factory=QRConfig)
     storage: StorageConfig = field(default_factory=StorageConfig)
+    web: WebConfig = field(default_factory=WebConfig)
     keyboard: KeyboardConfig = field(default_factory=KeyboardConfig)
     actions: ActionsConfig = field(default_factory=ActionsConfig)
 
@@ -130,6 +141,7 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         hailo=_merge_dataclass(HailoConfig, raw.get("hailo")),
         qr=_merge_dataclass(QRConfig, raw.get("qr")),
         storage=_merge_dataclass(StorageConfig, raw.get("storage")),
+        web=_merge_dataclass(WebConfig, raw.get("web")),
         keyboard=_merge_dataclass(KeyboardConfig, raw.get("keyboard")),
         actions=_merge_dataclass(ActionsConfig, raw.get("actions")),
     )

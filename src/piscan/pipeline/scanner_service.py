@@ -64,7 +64,7 @@ class ScannerPipeline:
         self._camera = camera
         self._detector = detector
         self._store = store
-        self._keyboard = keyboard or KeyboardTyper(config.keyboard)
+        self._keyboard = keyboard or KeyboardTyper(config.keyboard, web_config=config.web)
         self._audio = audio or AudioFeedback(enabled=config.actions.beep_enabled)
         self._gpio = gpio or GpioTrigger(config.actions)
         self._decoder = QRDecoder(config.qr)
@@ -96,6 +96,7 @@ class ScannerPipeline:
             self._thread.join(timeout=3.0)
             self._thread = None
         self._type_executor.shutdown(wait=True)
+        self._keyboard.close()
         self._detector.stop()
         self._camera.stop()
         self._gpio.close()

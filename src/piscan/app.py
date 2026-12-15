@@ -101,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(args.config)
 
     store = SQLiteStore(cfg.storage.db_path)
-    keyboard = KeyboardTyper(cfg.keyboard)
+    keyboard = KeyboardTyper(cfg.keyboard, web_config=cfg.web)
     camera = create_camera_backend(cfg.camera, force_mock=args.mock)
     detector = create_detector(cfg.hailo, force_mock=args.mock)
     pipeline = ScannerPipeline(

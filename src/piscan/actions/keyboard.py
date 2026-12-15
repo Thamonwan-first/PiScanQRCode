@@ -1,4 +1,4 @@
-"""Wayland virtual-keyboard auto-typer (wtype / ydotool) for filling active web inputs."""
+"""Auto-typer for web inputs (Chromium CDP auto-focus + Wayland wtype/ydotool fallback) and auto-Esc timer."""
 
 from __future__ import annotations
 
@@ -6,9 +6,11 @@ import logging
 import shutil
 import subprocess
 import threading
+import time
 from typing import Callable
 
-from piscan.config import KeyboardConfig
+from piscan.actions.cdp_typer import CdpPageTyper
+from piscan.config import KeyboardConfig, WebConfig
 
 logger = logging.getLogger(__name__)
 
@@ -19,23 +21,30 @@ def sanitize_typed_text(payload: str) -> str:
 
 
 class KeyboardTyper:
-    """Types decoded QR payloads into the currently focused browser input box."""
+    """Types decoded QR payloads into the web input box and closes popups after auto_esc_delay_sec."""
 
     def __init__(
         self,
         config: KeyboardConfig,
+        web_config: WebConfig | None = None,
+        cdp_typer: CdpPageTyper | None = None,
         runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
         which: Callable[[str], str | None] = shutil.which,
     ) -> None:
         self._config = config
+        self._web = web_config or WebConfig()
+        self._cdp = cdp_typer or CdpPageTyper(self._web)
         self._runner = runner or subprocess.run
         self._which = which
         self._lock = threading.Lock()
-        self._backend, self._bin = self._resolve_backend(config.backend)
+        self._timer_lock = threading.Lock()
+        self._esc_timer: threading.Timer | None = None
+        self._closed = False
+        self._os_backend, self._os_bin = self._resolve_os_backend(config.backend)
 
-    def _resolve_backend(self, requested: str) -> tuple[str, str | None]:
+    def _resolve_os_backend(self, requested: str) -> tuple[str, str | None]:
         mode = requested.lower().strip()
-        if not self._config.enabled or mode == "none":
+        if not self._config.enabled or mode in {"none", "cdp"}:
             return ("none", None)
         if mode == "wtype":
             return ("wtype", self._which("wtype"))
@@ -48,40 +57,127 @@ class KeyboardTyper:
         ydotool_bin = self._which("ydotool")
         if ydotool_bin:
             return ("ydotool", ydotool_bin)
-        logger.warning("Keyboard auto-type enabled, but neither 'wtype' nor 'ydotool' was found.")
         return ("none", None)
 
     @property
     def backend_name(self) -> str:
-        return self._backend
+        if not self._config.enabled or self._config.backend.lower().strip() == "none":
+            return "none"
+        mode = self._config.backend.lower().strip()
+        if mode == "cdp" or (mode == "auto" and self._web.cdp_port > 0):
+            if self._os_backend != "none":
+                return f"cdp+{self._os_backend}"
+            return "cdp"
+        return self._os_backend
 
     @property
     def is_ready(self) -> bool:
-        return self._backend != "none" and self._bin is not None
+        if not self._config.enabled or self._config.backend.lower().strip() == "none":
+            return False
+        mode = self._config.backend.lower().strip()
+        if mode == "cdp":
+            return self._web.cdp_port > 0
+        if mode == "auto" and self._web.cdp_port > 0:
+            return True
+        return self._os_backend != "none" and self._os_bin is not None
 
     def type_payload(self, payload: str) -> bool:
-        """Type sanitized QR payload into focused window and optionally press Enter."""
-        if not self.is_ready or self._bin is None:
+        """Close any open popup (Esc), focus & fill the web input, press Enter, then arm auto-Esc."""
+        if not self.is_ready:
             return False
 
         text = sanitize_typed_text(payload)
         if not text:
             return False
 
+        self._cancel_auto_esc()
+
+        ok = False
         with self._lock:
-            try:
-                if self._backend == "wtype":
-                    self._run([self._bin, "--", text])
-                    if self._config.press_enter:
-                        self._run([self._bin, "-k", "Return"])
-                elif self._backend == "ydotool":
-                    self._run([self._bin, "type", "--", text])
-                    if self._config.press_enter:
-                        self._run([self._bin, "key", "28:1", "28:0"])
+            mode = self._config.backend.lower().strip()
+            if mode in {"auto", "cdp"}:
+                ok = self._cdp.type_payload(
+                    text,
+                    press_enter=self._config.press_enter,
+                    esc_before_type=self._config.esc_before_type,
+                )
+
+            if not ok and mode != "cdp" and self._os_backend != "none" and self._os_bin is not None:
+                ok = self._type_with_os_backend(text)
+
+        if ok and self._config.auto_esc_delay_sec > 0:
+            self._schedule_auto_esc()
+        return ok
+
+    def send_escape(self) -> bool:
+        """Send Escape key to close the active popup and refocus the input box."""
+        with self._lock:
+            mode = self._config.backend.lower().strip()
+            if mode in {"auto", "cdp"} and self._cdp.send_escape(refocus_input=True):
                 return True
-            except Exception as exc:
-                logger.warning("Keyboard auto-type failed (%s): %s", self._backend, exc)
-                return False
+            if mode != "cdp" and self._os_backend != "none" and self._os_bin is not None:
+                return self._send_os_escape()
+            return False
+
+    def close(self) -> None:
+        self._closed = True
+        self._cancel_auto_esc()
+
+    def _schedule_auto_esc(self) -> None:
+        delay = float(self._config.auto_esc_delay_sec)
+        with self._timer_lock:
+            if self._closed:
+                return
+            if self._esc_timer is not None:
+                self._esc_timer.cancel()
+            timer = threading.Timer(delay, self._auto_esc_worker)
+            timer.daemon = True
+            self._esc_timer = timer
+            timer.start()
+
+    def _cancel_auto_esc(self) -> None:
+        with self._timer_lock:
+            if self._esc_timer is not None:
+                self._esc_timer.cancel()
+                self._esc_timer = None
+
+    def _auto_esc_worker(self) -> None:
+        if self._closed:
+            return
+        self.send_escape()
+
+    def _type_with_os_backend(self, text: str) -> bool:
+        if self._os_bin is None:
+            return False
+        try:
+            if self._config.esc_before_type:
+                self._send_os_escape()
+                time.sleep(0.12)
+            if self._os_backend == "wtype":
+                self._run([self._os_bin, "--", text])
+                if self._config.press_enter:
+                    self._run([self._os_bin, "-k", "Return"])
+            elif self._os_backend == "ydotool":
+                self._run([self._os_bin, "type", "--", text])
+                if self._config.press_enter:
+                    self._run([self._os_bin, "key", "28:1", "28:0"])
+            return True
+        except Exception as exc:
+            logger.warning("Keyboard auto-type failed (%s): %s", self._os_backend, exc)
+            return False
+
+    def _send_os_escape(self) -> bool:
+        if self._os_bin is None:
+            return False
+        try:
+            if self._os_backend == "wtype":
+                self._run([self._os_bin, "-k", "Escape"])
+            elif self._os_backend == "ydotool":
+                self._run([self._os_bin, "key", "1:1", "1:0"])
+            return True
+        except Exception as exc:
+            logger.debug("OS Escape failed (%s): %s", self._os_backend, exc)
+            return False
 
     def _run(self, cmd: list[str]) -> None:
         self._runner(
