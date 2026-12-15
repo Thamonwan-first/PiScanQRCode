@@ -49,3 +49,11 @@ def test_hw_mirrored_frame_unflips_and_maps_coordinates() -> None:
     xs = [pt[0] for pt in results[0].polygon]
     avg_x = sum(xs) / len(xs)
     assert avg_x > 400
+
+
+def test_opencv_fallback_disabled_when_quirc_missing(monkeypatch) -> None:
+    import piscan.qr.decoder as decoder_mod
+
+    monkeypatch.setattr(decoder_mod, "_probe_opencv_qr", lambda det: False)
+    dec = QRDecoder(QRConfig(use_zxing=True, use_opencv_fallback=True))
+    assert dec._opencv_ready is False

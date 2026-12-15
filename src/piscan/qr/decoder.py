@@ -78,19 +78,41 @@ def center_reticle_box(frame_w: int, frame_h: int, ratio: float) -> tuple[int, i
     )
 
 
+def _probe_opencv_qr(detector: cv2.QRCodeDetector) -> bool:
+    """Return True if OpenCV QRCodeDetector actually decodes QR codes (QUIRC linked)."""
+    if not hasattr(cv2, "QRCodeEncoder_create"):
+        return False
+    try:
+        qr = cv2.resize(
+            cv2.QRCodeEncoder_create().encode("OK"),
+            (160, 160),
+            interpolation=cv2.INTER_NEAREST,
+        )
+        img = cv2.copyMakeBorder(qr, 24, 24, 24, 24, cv2.BORDER_CONSTANT, value=255)
+        text, _, _ = detector.detectAndDecode(img)
+        return text == "OK"
+    except Exception:
+        return False
+
+
 class QRDecoder:
     """Decodes QR codes from Hailo-8 ROIs, center reticle, and periodic full-frame scans."""
 
     def __init__(self, config: QRConfig) -> None:
         self._config = config
         self._cv_detector = cv2.QRCodeDetector()
+        self._opencv_ready = config.use_opencv_fallback and _probe_opencv_qr(self._cv_detector)
+        if config.use_opencv_fallback and not self._opencv_ready:
+            logger.info("OpenCV QRCodeDetector has no QUIRC decoding support; disabling OpenCV fallback.")
+        if not (config.use_zxing and zxingcpp is not None) and not self._opencv_ready:
+            logger.error("No QR decoding backend available! Install zxing-cpp inside .venv.")
         self._frame_counter = 0
 
     @property
     def engine_name(self) -> str:
         if self._config.use_zxing and zxingcpp is not None:
-            return "zxing-cpp + OpenCV"
-        return "OpenCV QRCodeDetector"
+            return "zxing-cpp + OpenCV" if self._opencv_ready else "zxing-cpp"
+        return "OpenCV QRCodeDetector" if self._opencv_ready else "Unavailable"
 
     def decode_crop(
         self,
@@ -111,7 +133,7 @@ class QRDecoder:
         if self._config.use_zxing and zxingcpp is not None:
             results.extend(self._decode_with_zxing(work, ox, oy, crop_w, source_roi, is_hw_mirrored))
 
-        if not results and self._config.use_opencv_fallback:
+        if not results and self._opencv_ready:
             results.extend(self._decode_with_opencv(work, ox, oy, crop_w, source_roi, is_hw_mirrored))
 
         return results

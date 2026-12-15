@@ -29,7 +29,7 @@ hailo:
 
 qr:
   use_zxing: true
-  use_opencv_fallback: true
+  use_opencv_fallback: false # Debian python3-opencv lacks QUIRC; zxing-cpp handles decoding
   center_reticle_ratio: 0.65
   full_frame_every_n_frames: 5
   cooldown_seconds: 2.5
