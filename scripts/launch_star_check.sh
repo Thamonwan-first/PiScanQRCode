@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Launch Chromium (star-check web with CDP auto-focus) alongside PiScanQRCode (480x260 Mirror overlay)
+# Launch Chromium (star-check web) and PiScanQRCode in top/bottom 50-50 split on labwc Wayland
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_DIR"
 
 source "$PROJECT_DIR/.venv/bin/activate"
 
-read -r CFG_URL CFG_PORT < <(
-  python -c "from piscan.config import load_config; c = load_config(); print(c.web.url, c.web.cdp_port)"
+read -r CFG_URL CFG_PORT SCR_W SCR_H TOP_H < <(
+  python -c "from piscan.config import load_config; c = load_config(); print(c.web.url, c.web.cdp_port, c.display.width, c.display.height, c.display.overlay_height)"
 )
 
 WEB_URL="${1:-$CFG_URL}"
 CDP_PORT="${CFG_PORT:-9222}"
+BOTTOM_H=$((SCR_H - TOP_H))
 
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
@@ -25,6 +26,17 @@ if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
 fi
 export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland}"
 
+# Configure labwc window rules so Wayland splits top/bottom deterministically
+if pgrep -x labwc >/dev/null 2>&1 || [[ -d "$HOME/.config/labwc" ]]; then
+  python "$PROJECT_DIR/scripts/configure_labwc_split.py" \
+    --width "$SCR_W" \
+    --height "$SCR_H" \
+    --top-height "$TOP_H"
+  if command -v labwc >/dev/null 2>&1; then
+    labwc --reconfigure || true
+  fi
+fi
+
 CHROMIUM_BIN="$(command -v chromium || command -v chromium-browser || true)"
 if [[ -n "$CHROMIUM_BIN" ]]; then
   "$CHROMIUM_BIN" \
@@ -32,8 +44,8 @@ if [[ -n "$CHROMIUM_BIN" ]]; then
     --remote-debugging-port="$CDP_PORT" \
     --remote-allow-origins="*" \
     --ozone-platform=wayland \
-    --window-position=0,260 \
-    --window-size=480,540 \
+    --window-position="0,${TOP_H}" \
+    --window-size="${SCR_W},${BOTTOM_H}" \
     --app="$WEB_URL" \
     >/dev/null 2>&1 &
   sleep 2

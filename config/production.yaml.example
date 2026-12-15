@@ -5,8 +5,8 @@ display:
   width: 480
   height: 800
   fullscreen: true
-  overlay_mode: true        # Top 480x260 non-focus-stealing Mirror camera bar above Chromium
-  overlay_height: 260
+  overlay_mode: true        # Top 480x400 non-focus-stealing Mirror camera bar above Chromium
+  overlay_height: 400
   mirror_mode: true
   show_ai_boxes: true
   window_title: "PiScan QR Scanner"

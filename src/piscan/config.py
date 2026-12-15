@@ -16,7 +16,7 @@ class DisplayConfig:
     height: int = 800
     fullscreen: bool = True
     overlay_mode: bool = True
-    overlay_height: int = 260
+    overlay_height: int = 400
     mirror_mode: bool = True
     show_ai_boxes: bool = True
     window_title: str = "PiScan QR Scanner"
