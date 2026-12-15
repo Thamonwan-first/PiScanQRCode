@@ -1,14 +1,16 @@
 [Unit]
-Description=PiScanQRCode Mirror Scanner & Auto-Type Service
-After=graphical-session.target
+Description=PiScanQRCode Mirror Scanner & Chromium Star-Check Service
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
 WorkingDirectory=%h/PiScanQRCode
 Environment=QT_QPA_PLATFORM=wayland
-ExecStart=%h/PiScanQRCode/.venv/bin/python -m piscan.app
+ExecStartPre=/bin/bash -c 'RT="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; until [ -S "$RT/wayland-0" ] || [ -S "$RT/wayland-1" ]; do sleep 1; done'
+ExecStart=/bin/bash %h/PiScanQRCode/scripts/launch_star_check.sh
 Restart=on-failure
 RestartSec=3
 
 [Install]
-WantedBy=graphical-session.target
+WantedBy=default.target

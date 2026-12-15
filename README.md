@@ -31,11 +31,19 @@ python -m piscan.app --headless
 3. กด **Esc** ปิด Pop-up เก่า (ถ้าค้างอยู่) → โฟกัสช่องกรอกบนหน้าเว็บอัตโนมัติ (ผ่าน Chromium CDP พอร์ต `9222` หรือ `wtype` สำรอง) → พิมพ์รหัส + กด **Enter** → ตั้งเวลา **1.5 วินาทีกด Esc ปิด Pop-up ให้อัตโนมัติ** (ตั้งค่าได้ที่หมวด `web:` และ `keyboard:` ใน `config/production.yaml`)
 
 ## การเปิดใช้งานอัตโนมัติเมื่อเปิดเครื่อง (Auto-Start)
+**วิธีที่ 1: ใช้ `systemd --user` (แนะนำ — มีรีสตาร์ตอัตโนมัติหากโปรแกรมค้าง/หลุด)**
+```bash
+mkdir -p ~/.config/systemd/user
+cp scripts/piscan.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now piscan.service
+```
+*(ดู Log: `journalctl --user -u piscan.service -f`)*
+
+**วิธีที่ 2: ใช้ `labwc/autostart`** (เลือกใช้วิธีเดียว อย่าเปิดซ้ำทั้งสองวิธี):
 ```bash
 bash scripts/install_autostart.sh
-sudo reboot
 ```
-*(คำสั่งนี้จะลงทะเบียนเข้า `~/.config/labwc/autostart` เพื่อเปิดหน้าเว็บ `star-check` และกล้อง Mirror 50/50 ให้อัตโนมัติทุกครั้งที่เปิดเครื่อง)*
 
 ## การรันทดสอบระบบ
 ```bash
