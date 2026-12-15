@@ -38,12 +38,16 @@ def apply_split_rules(
     screen_w: int = 480,
     screen_h: int = 800,
     top_h: int = 400,
-) -> None:
-    """Insert or update top/bottom 50-50 SnapToEdge rules in labwc rc.xml."""
+) -> bool:
+    """Insert or update top/bottom 50-50 SnapToEdge rules in labwc rc.xml.
+
+    Returns True if rc.xml was created or modified.
+    """
     _ = (screen_w, screen_h, top_h)  # kept for CLI compatibility with launch_star_check.sh
     rc_path.parent.mkdir(parents=True, exist_ok=True)
+    old_text = rc_path.read_text(encoding="utf-8") if rc_path.exists() else ""
     ns = ""
-    if rc_path.exists() and rc_path.read_text(encoding="utf-8").strip():
+    if old_text.strip():
         backup = rc_path.with_suffix(".xml.bak")
         if not backup.exists():
             shutil.copy2(rc_path, backup)
@@ -77,7 +81,11 @@ def apply_split_rules(
     rules_el.append(_make_rule(ns, identifier="webapp.slri*", direction="down"))
 
     ET.indent(tree, space="  ")
-    tree.write(rc_path, encoding="utf-8", xml_declaration=True)
+    new_text = ET.tostring(root, encoding="unicode", xml_declaration=True)
+    if new_text == old_text:
+        return False
+    rc_path.write_text(new_text, encoding="utf-8")
+    return True
 
 
 def main() -> None:
@@ -87,7 +95,8 @@ def main() -> None:
     parser.add_argument("--height", type=int, default=800)
     parser.add_argument("--top-height", type=int, default=400)
     args = parser.parse_args()
-    apply_split_rules(args.rc, screen_w=args.width, screen_h=args.height, top_h=args.top_height)
+    changed = apply_split_rules(args.rc, screen_w=args.width, screen_h=args.height, top_h=args.top_height)
+    print("CHANGED" if changed else "UNCHANGED")
 
 
 if __name__ == "__main__":

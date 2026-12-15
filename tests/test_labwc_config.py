@@ -27,8 +27,10 @@ def test_apply_split_rules_preserves_openbox_namespace_and_touch(tmp_path: Path)
         encoding="utf-8",
     )
 
-    mod.apply_split_rules(rc)
-    mod.apply_split_rules(rc)
+    changed1 = mod.apply_split_rules(rc)
+    changed2 = mod.apply_split_rules(rc)
+    assert changed1 is True
+    assert changed2 is False
 
     assert (tmp_path / "rc.xml.bak").exists()
     xml_text = rc.read_text(encoding="utf-8")

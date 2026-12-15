@@ -26,17 +26,27 @@ if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
 fi
 export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland}"
 
-# Configure labwc window rules so Wayland splits top/bottom deterministically
+# Configure labwc window rules only if changed (prevents re-triggering labwc autostart on boot)
 LABWC_PID="$(pgrep -x labwc | head -n1 || true)"
 if [[ -n "$LABWC_PID" ]] || [[ -d "$HOME/.config/labwc" ]]; then
-  python "$PROJECT_DIR/scripts/configure_labwc_split.py" \
-    --width "$SCR_W" \
-    --height "$SCR_H" \
-    --top-height "$TOP_H"
-  if [[ -n "$LABWC_PID" ]]; then
+  STATUS="$(
+    python "$PROJECT_DIR/scripts/configure_labwc_split.py" \
+      --width "$SCR_W" \
+      --height "$SCR_H" \
+      --top-height "$TOP_H"
+  )"
+  if [[ "$STATUS" == "CHANGED" ]] && [[ -n "$LABWC_PID" ]]; then
     LABWC_PID="$LABWC_PID" labwc --reconfigure || kill -HUP "$LABWC_PID" || true
   fi
 fi
+
+# Wait briefly for Wi-Fi/network on fresh boot before opening star-check page
+for _ in $(seq 1 10); do
+  if ip route get 1.1.1.1 >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+done
 
 CHROMIUM_BIN="$(command -v chromium || command -v chromium-browser || true)"
 if [[ -n "$CHROMIUM_BIN" ]]; then

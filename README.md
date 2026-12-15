@@ -30,6 +30,13 @@ python -m piscan.app --headless
 2. ส่งเสียงแจ้งเตือนและบันทึกประวัติลง `data/scans.db`
 3. กด **Esc** ปิด Pop-up เก่า (ถ้าค้างอยู่) → โฟกัสช่องกรอกบนหน้าเว็บอัตโนมัติ (ผ่าน Chromium CDP พอร์ต `9222` หรือ `wtype` สำรอง) → พิมพ์รหัส + กด **Enter** → ตั้งเวลา **1.5 วินาทีกด Esc ปิด Pop-up ให้อัตโนมัติ** (ตั้งค่าได้ที่หมวด `web:` และ `keyboard:` ใน `config/production.yaml`)
 
+## การเปิดใช้งานอัตโนมัติเมื่อเปิดเครื่อง (Auto-Start)
+```bash
+bash scripts/install_autostart.sh
+sudo reboot
+```
+*(คำสั่งนี้จะลงทะเบียนเข้า `~/.config/labwc/autostart` เพื่อเปิดหน้าเว็บ `star-check` และกล้อง Mirror 50/50 ให้อัตโนมัติทุกครั้งที่เปิดเครื่อง)*
+
 ## การรันทดสอบระบบ
 ```bash
 PYTHONPATH=src pytest -v tests/
