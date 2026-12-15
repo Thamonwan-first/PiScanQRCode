@@ -40,12 +40,15 @@ def test_apply_split_rules_preserves_openbox_namespace_and_touch(tmp_path: Path)
     assert root.find(f"{ns}touch") is not None
 
     rules = root.findall(f"{ns}windowRules/{ns}windowRule")
-    assert len(rules) == 4
+    assert len(rules) == 5
 
     piscan_rule = next(r for r in rules if r.get("title") == "*PiScan*")
     assert piscan_rule.get("serverDecoration") == "no"
     assert piscan_rule.get("skipTaskbar") == "yes"
     assert piscan_rule.find(f"{ns}action").attrib == {"name": "SnapToEdge", "direction": "up"}
+
+    py_rule = next(r for r in rules if r.get("identifier") == "python*")
+    assert py_rule.find(f"{ns}action").attrib == {"name": "SnapToEdge", "direction": "up"}
 
     chrom_rule = next(r for r in rules if r.get("identifier") == "chromium*")
     assert chrom_rule.get("serverDecoration") == "no"

@@ -52,13 +52,7 @@ class MainWindow(QMainWindow):
         self._scan_signal.connect(self._on_scan_ui)
 
         if self._overlay_mode:
-            # Stay above Chromium at top of screen without stealing focus from the web input box
-            self.setWindowFlags(
-                Qt.WindowType.FramelessWindowHint
-                | Qt.WindowType.WindowStaysOnTopHint
-                | Qt.WindowType.WindowDoesNotAcceptFocus
-            )
-            self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+            # Keep standard xdg_toplevel window so labwc SnapToEdge snaps it flush under the taskbar
             self.setMinimumSize(320, 200)
             self.resize(config.display.width, config.display.overlay_height)
             self._build_overlay_ui()
