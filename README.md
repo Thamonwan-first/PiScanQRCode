@@ -1,6 +1,6 @@
 # PiScanQRCode
 
-เครื่องสแกนคิวอาร์โค้ดบันทึกผู้ได้รับรางวัลและส่งเข้า Web API สำหรับ **Raspberry Pi 5 (8 GB)** บน **Raspberry Pi OS Bookworm 64-bit**
+เครื่องสแกนคิวอาร์โค้ดสำหรับ **Raspberry Pi 5 (8 GB)** บน **Raspberry Pi OS Bookworm 64-bit** พร้อมพิมพ์ค่าที่สแกนได้ลงในช่องกรอกของหน้าเว็บ (`https://webapp.slri.or.th/newyear2027/Administrator/star-check`) + กด Enter อัตโนมัติ
 
 ## ฮาร์ดแวร์ที่รองรับ
 - **Main Board**: Raspberry Pi 5 (8 GB RAM), Bookworm 64-bit
@@ -11,33 +11,26 @@
 ## การติดตั้งบน Raspberry Pi 5
 ```bash
 bash scripts/setup_pi.sh
+cp -n config/production.yaml.example config/production.yaml
 ```
 
-## การตั้งค่า Web API ปลายทาง (Production)
-คัดลอกไฟล์แม่แบบเพื่อแยกค่าเครื่องจริงออกจาก Git (ถ้ายังไม่มี `config/production.yaml`):
+## การใช้งานร่วมกับหน้าเว็บ `star-check`
+เปิดหน้าเว็บ `star-check` พร้อมหน้าต่างกล้อง Mirror ด้านบน (`480×260`) ที่ไม่แย่ง Focus จากช่องกรอก:
 ```bash
-cp config/production.yaml.example config/production.yaml
+bash scripts/launch_star_check.sh
 ```
-จากนั้นแก้ไข `config/production.yaml` ในส่วน `api:` เพื่อใส่เส้น API จริงของระบบ (ตั้ง `api.enabled: false` ไว้ก่อนได้เพื่อทดสอบสแกนดูผลบนจอ):
-```yaml
-api:
-  enabled: true
-  url: "https://your-domain.com/api/prize/claim"
-  method: "POST"
-  headers:
-    Authorization: "Bearer YOUR_API_TOKEN"
-  payload_field: "qr_code"
-  response_mapping:
-    success_field: "success"
-    status_field: "status"
-    winner_name_field: "winner_name"
-    prize_name_field: "prize_name"
-    message_field: "message"
+หรือถ้ารันเฉพาะตัวสแกนอยู่เบื้องหลัง (ไม่มีหน้าต่างกล้อง) แล้วเปิดเบราว์เซอร์เอง:
+```bash
+source .venv/bin/activate
+python -m piscan.app --headless
 ```
-หรือกำหนดผ่าน Environment Variables (`.env` ร่วมกับ `piscan.service`): `PISCAN_API_URL`, `PISCAN_API_TOKEN`, `PISCAN_API_KEY`, `PISCAN_DEVICE_ID`
+
+เมื่อคลิกเคอร์เซอร์ในช่องกรอกบนหน้าเว็บ แล้วส่อง QR Code หน้ากล้อง โปรแกรมจะ:
+1. ตรวจจับด้วย **Hailo-8** + ถอดรหัสด้วย **`zxing-cpp`**
+2. ส่งเสียงแจ้งเตือนและบันทึกประวัติลง `data/scans.db`
+3. พิมพ์ข้อความที่สแกนได้ลงในช่องกรอกบนหน้าเว็บ + กด **Enter** ให้อัตโนมัติผ่าน `wtype` (ตั้งค่าได้ที่หมวด `keyboard:` ใน `config/production.yaml`)
 
 ## การรันทดสอบระบบ
-รันชุดทดสอบอัตโนมัติ:
 ```bash
 PYTHONPATH=src pytest -v tests/
 ```

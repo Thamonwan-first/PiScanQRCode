@@ -1,14 +1,15 @@
-# Template configuration for Raspberry Pi 5 QR Prize Scanner
-# Copy to config/production.yaml (git-ignored) and fill in your real API details.
-# Sensitive tokens can also be placed in .env (PISCAN_API_URL, PISCAN_API_TOKEN, PISCAN_API_KEY, PISCAN_DEVICE_ID).
+# Template configuration for Raspberry Pi 5 QR Scanner + Auto-Type into Chromium
+# Copy to config/production.yaml (git-ignored) and adjust for your device.
 
 display:
   width: 480
   height: 800
   fullscreen: true
+  overlay_mode: true        # Top 480x260 non-focus-stealing Mirror camera bar above Chromium
+  overlay_height: 260
   mirror_mode: true
   show_ai_boxes: true
-  window_title: "PiScan QR Prize Kiosk"
+  window_title: "PiScan QR Scanner"
 
 camera:
   backend: "picamera2"      # Enforce real IMX708 camera in production (never fall back to mock QR)
@@ -21,7 +22,7 @@ camera:
 
 hailo:
   enabled: true
-  hef_path: "/usr/share/hailo-models/yolov8s.hef"
+  hef_path: "/usr/share/hailo-models/yolov8s_h8.hef"
   confidence_threshold: 0.40
   target_classes: ["cell phone", "book", "laptop"]
   crop_padding_ratio: 0.15
@@ -38,24 +39,10 @@ storage:
   db_path: "data/scans.db"
   max_history_ui: 25
 
-api:
-  enabled: false            # Set to true after entering the real API URL below (or in .env)
-  url: "https://your-domain.com/api/prize/claim"
-  method: "POST"
-  body_format: "json"       # "json" for REST API, or "form" for HTML form-urlencoded
-  headers: {}
-  timeout_sec: 5.0
-  device_id: "pi5-booth-01"
-  payload_field: "qr_code"
-  extra_fields: {}
-  retry_interval_sec: 15.0
-  max_retries: 20
-  response_mapping:
-    success_field: "success"
-    status_field: "status"
-    winner_name_field: "winner_name"
-    prize_name_field: "prize_name"
-    message_field: "message"
+keyboard:
+  enabled: true             # Auto-type decoded QR payload into active browser input box
+  backend: "auto"           # "auto" | "wtype" | "ydotool" | "none"
+  press_enter: true
 
 actions:
   beep_enabled: true

@@ -15,9 +15,11 @@ class DisplayConfig:
     width: int = 480
     height: int = 800
     fullscreen: bool = True
+    overlay_mode: bool = True
+    overlay_height: int = 260
     mirror_mode: bool = True
     show_ai_boxes: bool = True
-    window_title: str = "PiScan QR Prize Kiosk"
+    window_title: str = "PiScan QR Scanner"
 
 
 @dataclass
@@ -58,28 +60,10 @@ class StorageConfig:
 
 
 @dataclass
-class ApiResponseMapping:
-    success_field: str = "success"
-    status_field: str = "status"
-    winner_name_field: str = "winner_name"
-    prize_name_field: str = "prize_name"
-    message_field: str = "message"
-
-
-@dataclass
-class ApiConfig:
+class KeyboardConfig:
     enabled: bool = True
-    url: str = "http://127.0.0.1:8080/api/prize/claim"
-    method: str = "POST"
-    body_format: str = "json"  # "json" | "form"
-    headers: dict[str, str] = field(default_factory=dict)
-    timeout_sec: float = 5.0
-    device_id: str = "pi5-kiosk-01"
-    payload_field: str = "qr_code"
-    extra_fields: dict[str, Any] = field(default_factory=dict)
-    retry_interval_sec: float = 15.0
-    max_retries: int = 20
-    response_mapping: ApiResponseMapping = field(default_factory=ApiResponseMapping)
+    backend: str = "auto"  # "auto" | "wtype" | "ydotool" | "none"
+    press_enter: bool = True
 
 
 @dataclass
@@ -97,7 +81,7 @@ class AppConfig:
     hailo: HailoConfig = field(default_factory=HailoConfig)
     qr: QRConfig = field(default_factory=QRConfig)
     storage: StorageConfig = field(default_factory=StorageConfig)
-    api: ApiConfig = field(default_factory=ApiConfig)
+    keyboard: KeyboardConfig = field(default_factory=KeyboardConfig)
     actions: ActionsConfig = field(default_factory=ActionsConfig)
 
 
@@ -111,37 +95,16 @@ def _merge_dataclass(cls: type[Any], data: dict[str, Any] | None) -> Any:
             continue
         if cls is CameraConfig and key == "sensor_size" and isinstance(value, list):
             kwargs[key] = (int(value[0]), int(value[1]))
-        elif cls is ApiConfig and key == "response_mapping" and isinstance(value, dict):
-            kwargs[key] = _merge_dataclass(ApiResponseMapping, value)
         else:
             kwargs[key] = value
     return cls(**kwargs)
 
 
 def _apply_env_overrides(cfg: AppConfig) -> AppConfig:
-    """Override sensitive or deployment-specific fields from environment variables."""
-    api_url = os.environ.get("PISCAN_API_URL", "").strip()
-    if api_url:
-        cfg.api.url = api_url
-
-    api_token = os.environ.get("PISCAN_API_TOKEN", "").strip()
-    if api_token:
-        cfg.api.headers["Authorization"] = (
-            api_token if api_token.lower().startswith("bearer ") else f"Bearer {api_token}"
-        )
-
-    api_key = os.environ.get("PISCAN_API_KEY", "").strip()
-    if api_key:
-        cfg.api.headers["X-API-Key"] = api_key
-
-    device_id = os.environ.get("PISCAN_DEVICE_ID", "").strip()
-    if device_id:
-        cfg.api.device_id = device_id
-
+    """Override deployment paths from environment variables."""
     db_path = os.environ.get("PISCAN_DB_PATH", "").strip()
     if db_path:
         cfg.storage.db_path = db_path
-
     return cfg
 
 
@@ -167,7 +130,7 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         hailo=_merge_dataclass(HailoConfig, raw.get("hailo")),
         qr=_merge_dataclass(QRConfig, raw.get("qr")),
         storage=_merge_dataclass(StorageConfig, raw.get("storage")),
-        api=_merge_dataclass(ApiConfig, raw.get("api")),
+        keyboard=_merge_dataclass(KeyboardConfig, raw.get("keyboard")),
         actions=_merge_dataclass(ActionsConfig, raw.get("actions")),
     )
     return _apply_env_overrides(cfg)

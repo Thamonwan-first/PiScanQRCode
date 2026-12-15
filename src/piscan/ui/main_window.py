@@ -1,8 +1,8 @@
-"""Main 480x800 portrait kiosk window for prize QR scanning and Web API sync."""
+"""Portrait kiosk UI supporting compact non-focus-stealing top overlay or standalone 480x800 view."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -23,11 +23,10 @@ from piscan.ui.widgets import CameraPreviewWidget
 
 
 class MainWindow(QMainWindow):
-    """Fullscreen portrait (480x800) kiosk window."""
+    """Mirror QR scanner window (overlay above Chromium or standalone 480x800 kiosk)."""
 
     _frame_signal = Signal(object)
     _scan_signal = Signal(object)
-    _update_signal = Signal(object)
 
     def __init__(
         self,
@@ -42,23 +41,33 @@ class MainWindow(QMainWindow):
         self._store = store
         self._mirror_mode = config.display.mirror_mode
         self._show_ai_boxes = config.display.show_ai_boxes
+        self._overlay_mode = config.display.overlay_mode and not windowed
         self._last_ai_badge_cls = ""
-        self._last_api_badge_cls = ""
-        self._active_scan_id: int | None = None
+        self._last_kbd_badge_cls = ""
 
         self.setWindowTitle(config.display.window_title)
-        self.setFixedSize(config.display.width, config.display.height)
         self.setStyleSheet(KIOSK_QSS)
 
         self._frame_signal.connect(self._on_frame_ui)
         self._scan_signal.connect(self._on_scan_ui)
-        self._update_signal.connect(self._on_record_updated_ui)
 
-        self._build_ui()
-        self._refresh_history()
-
-        if config.display.fullscreen and not windowed:
-            self.showFullScreen()
+        if self._overlay_mode:
+            # Stay above Chromium at top of screen without stealing focus from the web input box
+            self.setWindowFlags(
+                Qt.WindowType.FramelessWindowHint
+                | Qt.WindowType.WindowStaysOnTopHint
+                | Qt.WindowType.WindowDoesNotAcceptFocus
+            )
+            self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+            self.setFixedSize(config.display.width, config.display.overlay_height)
+            self.move(0, 0)
+            self._build_overlay_ui()
+        else:
+            self.setFixedSize(config.display.width, config.display.height)
+            self._build_standalone_ui()
+            self._refresh_history()
+            if config.display.fullscreen and not windowed:
+                self.showFullScreen()
 
     def emit_frame(self, snapshot: PipelineSnapshot) -> None:
         self._frame_signal.emit(snapshot)
@@ -66,26 +75,14 @@ class MainWindow(QMainWindow):
     def emit_scan(self, record: ScanRecord) -> None:
         self._scan_signal.emit(record)
 
-    def emit_record_updated(self, record: ScanRecord) -> None:
-        self._update_signal.emit(record)
-
-    def _build_ui(self) -> None:
-        root = QWidget(self)
-        root.setObjectName("RootWidget")
-        self.setCentralWidget(root)
-
-        layout = QVBoxLayout(root)
-        layout.setContentsMargins(8, 6, 8, 8)
-        layout.setSpacing(6)
-
-        # 1. Top status bar
+    def _build_top_bar(self) -> QFrame:
         top_bar = QFrame()
         top_bar.setObjectName("TopBar")
         top_layout = QHBoxLayout(top_bar)
         top_layout.setContentsMargins(6, 4, 6, 4)
         top_layout.setSpacing(6)
 
-        self._title_lbl = QLabel("สแกนรับรางวัล")
+        self._title_lbl = QLabel("สแกน QR")
         self._title_lbl.setObjectName("TitleLabel")
         top_layout.addWidget(self._title_lbl)
         top_layout.addStretch()
@@ -98,49 +95,95 @@ class MainWindow(QMainWindow):
         self._ai_badge.setProperty("class", "Badge")
         top_layout.addWidget(self._ai_badge)
 
-        self._api_badge = QLabel("API")
-        self._api_badge.setProperty("class", "Badge")
-        top_layout.addWidget(self._api_badge)
+        self._kbd_badge = QLabel("KBD")
+        self._kbd_badge.setProperty("class", "Badge")
+        top_layout.addWidget(self._kbd_badge)
+        return top_bar
 
-        layout.addWidget(top_bar)
+    def _build_overlay_ui(self) -> None:
+        root = QWidget(self)
+        root.setObjectName("RootWidget")
+        self.setCentralWidget(root)
 
-        # 2. Mirror camera preview
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(6, 4, 6, 4)
+        layout.setSpacing(4)
+        layout.addWidget(self._build_top_bar())
+
+        self._preview = CameraPreviewWidget(center_reticle_ratio=self._config.qr.center_reticle_ratio)
+        self._preview.setMinimumSize(460, 140)
+        self._preview.set_mirror_mode(self._mirror_mode)
+        self._preview.set_show_ai_boxes(self._show_ai_boxes)
+        self._preview.tapped.connect(self._on_preview_tapped)
+        layout.addWidget(self._preview, stretch=1)
+
+        footer = QHBoxLayout()
+        footer.setSpacing(6)
+
+        self._last_qr_lbl = QLabel("คลิกช่องกรอกบนเว็บ แล้วส่อง QR ด้านบน")
+        self._last_qr_lbl.setObjectName("PayloadLabel")
+        footer.addWidget(self._last_qr_lbl, stretch=1)
+
+        self._pause_btn = QPushButton("พัก")
+        self._pause_btn.setProperty("class", "ControlBtn")
+        self._pause_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._pause_btn.clicked.connect(self._toggle_pause)
+        footer.addWidget(self._pause_btn)
+
+        self._mirror_btn = QPushButton("Mirror")
+        self._mirror_btn.setProperty("class", "ControlBtn")
+        self._mirror_btn.setProperty("active", "true" if self._mirror_mode else "false")
+        self._mirror_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._mirror_btn.clicked.connect(self._toggle_mirror)
+        footer.addWidget(self._mirror_btn)
+
+        self._ai_btn = None
+        self._history_list = None
+        self._result_card = None
+        layout.addLayout(footer)
+
+    def _build_standalone_ui(self) -> None:
+        root = QWidget(self)
+        root.setObjectName("RootWidget")
+        self.setCentralWidget(root)
+
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(8, 6, 8, 8)
+        layout.setSpacing(6)
+        layout.addWidget(self._build_top_bar())
+
         self._preview = CameraPreviewWidget(center_reticle_ratio=self._config.qr.center_reticle_ratio)
         self._preview.set_mirror_mode(self._mirror_mode)
         self._preview.set_show_ai_boxes(self._show_ai_boxes)
         self._preview.tapped.connect(self._on_preview_tapped)
         layout.addWidget(self._preview, stretch=5)
 
-        # 3. Winner / Prize result card
         self._result_card = QFrame()
         self._result_card.setObjectName("ResultCard")
         card_layout = QVBoxLayout(self._result_card)
         card_layout.setContentsMargins(10, 8, 10, 8)
         card_layout.setSpacing(3)
 
-        self._status_banner = QLabel("พร้อมสแกนคิวอาร์โค้ดผู้โชคดี")
+        self._status_banner = QLabel("พร้อมสแกนคิวอาร์โค้ด")
         self._status_banner.setObjectName("StatusBanner")
         card_layout.addWidget(self._status_banner)
 
-        self._winner_label = QLabel("นำ QR Code มาจ่อในกรอบด้านบน")
-        self._winner_label.setObjectName("WinnerLabel")
-        self._winner_label.setWordWrap(True)
-        card_layout.addWidget(self._winner_label)
+        self._last_qr_lbl = QLabel("นำ QR Code มาจ่อในกรอบด้านบน")
+        self._last_qr_lbl.setObjectName("WinnerLabel")
+        self._last_qr_lbl.setWordWrap(True)
+        card_layout.addWidget(self._last_qr_lbl)
 
-        self._payload_label = QLabel("")
-        self._payload_label.setObjectName("PayloadLabel")
-        self._payload_label.setWordWrap(True)
-        card_layout.addWidget(self._payload_label)
+        self._time_lbl = QLabel("")
+        self._time_lbl.setObjectName("PayloadLabel")
+        card_layout.addWidget(self._time_lbl)
 
         layout.addWidget(self._result_card)
 
-        # 4. Recent history list
         self._history_list = QListWidget()
         self._history_list.setObjectName("HistoryList")
-        self._history_list.setMaximumHeight(125)
+        self._history_list.setMaximumHeight(130)
         layout.addWidget(self._history_list, stretch=2)
 
-        # 5. Bottom touch control buttons
         btn_row = QHBoxLayout()
         btn_row.setSpacing(6)
 
@@ -148,11 +191,6 @@ class MainWindow(QMainWindow):
         self._pause_btn.setProperty("class", "ControlBtn")
         self._pause_btn.clicked.connect(self._toggle_pause)
         btn_row.addWidget(self._pause_btn)
-
-        self._sync_btn = QPushButton("ซิงค์ API")
-        self._sync_btn.setProperty("class", "ControlBtn")
-        self._sync_btn.clicked.connect(self._pipeline.trigger_sync_now)
-        btn_row.addWidget(self._sync_btn)
 
         self._mirror_btn = QPushButton("Mirror")
         self._mirror_btn.setProperty("class", "ControlBtn")
@@ -187,72 +225,36 @@ class MainWindow(QMainWindow):
                 self._ai_badge.setProperty("class", ai_cls)
                 self._ai_badge.style().polish(self._ai_badge)
 
-            if not self._config.api.enabled:
-                self._api_badge.setText("Local")
-                api_cls = "Badge"
-            elif st.pending_sync_count > 0:
-                self._api_badge.setText(f"ค้างส่ง {st.pending_sync_count}")
-                api_cls = "Badge BadgeWarn"
+            if st.keyboard_backend != "none":
+                self._kbd_badge.setText(f"KBD: {st.keyboard_backend}")
+                kbd_cls = "Badge BadgeOk"
             else:
-                self._api_badge.setText("API OK")
-                api_cls = "Badge BadgeOk"
-            if api_cls != self._last_api_badge_cls:
-                self._last_api_badge_cls = api_cls
-                self._api_badge.setProperty("class", api_cls)
-                self._api_badge.style().polish(self._api_badge)
+                self._kbd_badge.setText("No KBD")
+                kbd_cls = "Badge BadgeWarn"
+            if kbd_cls != self._last_kbd_badge_cls:
+                self._last_kbd_badge_cls = kbd_cls
+                self._kbd_badge.setProperty("class", kbd_cls)
+                self._kbd_badge.style().polish(self._kbd_badge)
 
     def _on_scan_ui(self, record: ScanRecord) -> None:
-        self._active_scan_id = record.id
-        self._render_record_card(record)
-        self._refresh_history()
-
-    def _on_record_updated_ui(self, record: ScanRecord) -> None:
-        if self._active_scan_id == record.id:
-            self._render_record_card(record)
-            self._preview.trigger_flash(record.sync_status)
-        self._refresh_history()
-
-    def _render_record_card(self, rec: ScanRecord) -> None:
-        self._result_card.setProperty("state", rec.sync_status)
-        self._result_card.style().polish(self._result_card)
-
-        if rec.sync_status == "claimed":
-            self._status_banner.setText("บันทึกผู้ได้รับรางวัลสำเร็จ")
-        elif rec.sync_status == "already_claimed":
-            self._status_banner.setText("รหัสนี้รับรางวัลไปแล้ว")
-        elif rec.sync_status == "invalid":
-            self._status_banner.setText("ไม่พบสิทธิ์ / รหัสไม่ถูกต้อง")
-        elif rec.sync_status == "pending":
-            self._status_banner.setText("กำลังส่งเข้า Web API (รอซิงค์)...")
+        self._preview.trigger_flash("claimed")
+        if self._result_card is not None:
+            self._result_card.setProperty("state", "claimed")
+            self._result_card.style().polish(self._result_card)
+            self._status_banner.setText("สแกนสำเร็จ (ส่งพิมพ์เข้าช่องกรอกแล้ว)")
+            self._last_qr_lbl.setText(record.payload)
+            self._time_lbl.setText(f"เวลา: {record.scanned_at}  |  ROI: {record.source_roi}")
+            self._refresh_history()
         else:
-            self._status_banner.setText("สแกนสำเร็จ (บันทึกในเครื่อง)")
-
-        winner_parts = [p for p in [rec.winner_name, rec.prize_name] if p]
-        if winner_parts:
-            self._winner_label.setText(" — ".join(winner_parts))
-        elif rec.api_message:
-            self._winner_label.setText(rec.api_message)
-        else:
-            self._winner_label.setText(f"รหัส: {rec.payload}")
-
-        self._payload_label.setText(f"QR: {rec.payload}  |  {rec.scanned_at}")
+            short = record.payload if len(record.payload) <= 28 else f"{record.payload[:25]}..."
+            self._last_qr_lbl.setText(f"สแกนแล้ว: {short}")
 
     def _refresh_history(self) -> None:
+        if self._history_list is None:
+            return
         self._history_list.clear()
-        records = self._store.get_recent_scans(limit=self._config.storage.max_history_ui)
-        status_icon = {
-            "claimed": "[ผ่าน]",
-            "already_claimed": "[ซ้ำ]",
-            "invalid": "[ไม่ผ่าน]",
-            "pending": "[รอส่ง]",
-            "local_only": "[บันทึก]",
-        }
-        for rec in records:
-            tag = status_icon.get(rec.sync_status, "[?]")
-            who = rec.winner_name or rec.payload
-            prize = f" ({rec.prize_name})" if rec.prize_name else ""
-            item = QListWidgetItem(f"{tag} {who}{prize} — {rec.scanned_at[11:19]}")
-            self._history_list.addItem(item)
+        for rec in self._store.get_recent_scans(limit=self._config.storage.max_history_ui):
+            self._history_list.addItem(QListWidgetItem(f"{rec.payload} — {rec.scanned_at[11:19]}"))
 
     def _on_preview_tapped(self) -> None:
         self._pipeline.trigger_autofocus()
@@ -260,7 +262,7 @@ class MainWindow(QMainWindow):
     def _toggle_pause(self) -> None:
         paused = not self._pipeline.is_paused
         self._pipeline.set_paused(paused)
-        self._pause_btn.setText("สแกนต่อ" if paused else "พักสแกน")
+        self._pause_btn.setText("สแกนต่อ" if paused else ("พัก" if self._overlay_mode else "พักสแกน"))
         self._pause_btn.setProperty("active", "true" if paused else "false")
         self._pause_btn.style().polish(self._pause_btn)
 
@@ -271,6 +273,8 @@ class MainWindow(QMainWindow):
         self._mirror_btn.style().polish(self._mirror_btn)
 
     def _toggle_ai_boxes(self) -> None:
+        if self._ai_btn is None:
+            return
         self._show_ai_boxes = not self._show_ai_boxes
         self._preview.set_show_ai_boxes(self._show_ai_boxes)
         self._ai_btn.setProperty("active", "true" if self._show_ai_boxes else "false")

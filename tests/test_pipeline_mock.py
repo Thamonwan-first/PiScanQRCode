@@ -1,13 +1,12 @@
-"""End-to-end integration test using MockCameraBackend, MockDetector, SQLiteStore, and Mock API."""
+"""End-to-end integration test using MockCameraBackend, MockDetector, SQLiteStore, and KeyboardTyper."""
 
 from __future__ import annotations
 
+import subprocess
 import time
 
-import httpx
-
-from piscan.actions.api_client import PrizeApiClient
 from piscan.actions.audio import AudioFeedback
+from piscan.actions.keyboard import KeyboardTyper
 from piscan.ai.base import Detection
 from piscan.ai.mock_detector import MockDetector
 from piscan.camera.mock_backend import MockCameraBackend, generate_synthetic_qr_frame
@@ -19,40 +18,30 @@ from piscan.storage.sqlite_store import SQLiteStore
 def test_end_to_end_pipeline_mock(tmp_path) -> None:
     cfg = AppConfig()
     cfg.storage.db_path = str(tmp_path / "e2e.db")
-    cfg.api.url = "https://api.test/claim"
     cfg.actions.beep_enabled = False
 
-    frame = generate_synthetic_qr_frame(payload="PRIZE-E2E-777", size=(1280, 720))
+    frame = generate_synthetic_qr_frame(payload="STAR-CHECK-777", size=(1280, 720))
     camera = MockCameraBackend(cfg.camera, static_frames=[frame])
     detector = MockDetector(
         static_detections=[Detection(label="cell phone", class_id=67, confidence=0.95, bbox_xyxy=(420, 120, 860, 600))]
     )
     store = SQLiteStore(cfg.storage.db_path)
 
-    def api_handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={
-                "success": True,
-                "status": "claimed",
-                "winner_name": "คุณสมศรี",
-                "prize_name": "รางวัลที่ 1",
-                "message": "OK",
-            },
-        )
-
-    api_client = PrizeApiClient(cfg.api, transport=httpx.MockTransport(api_handler))
+    typed_cmds: list[list[str]] = []
+    typer = KeyboardTyper(
+        cfg.keyboard,
+        runner=lambda cmd, **kw: typed_cmds.append(cmd) or subprocess.CompletedProcess(cmd, 0),
+        which=lambda name: "/usr/bin/wtype" if name == "wtype" else None,
+    )
     audio = AudioFeedback(enabled=False)
 
-    updated_events = []
     pipeline = ScannerPipeline(
         config=cfg,
         camera=camera,
         detector=detector,
         store=store,
-        api_client=api_client,
+        keyboard=typer,
         audio=audio,
-        on_record_updated=lambda rec: updated_events.append(rec),
     )
 
     camera.start()
@@ -60,20 +49,19 @@ def test_end_to_end_pipeline_mock(tmp_path) -> None:
     snap = pipeline.process_single_step()
     assert snap is not None
     assert len(snap.qr_results) == 1
-    assert snap.qr_results[0].payload == "PRIZE-E2E-777"
+    assert snap.qr_results[0].payload == "STAR-CHECK-777"
 
-    # Wait briefly for async API claim thread to finish updating SQLite
     deadline = time.monotonic() + 2.0
-    while not updated_events and time.monotonic() < deadline:
+    while len(typed_cmds) < 2 and time.monotonic() < deadline:
         time.sleep(0.02)
 
-    assert len(updated_events) == 1
-    rec = store.get_recent_scans(limit=1)[0]
-    assert rec.payload == "PRIZE-E2E-777"
-    assert rec.sync_status == "claimed"
-    assert rec.winner_name == "คุณสมศรี"
-    assert rec.prize_name == "รางวัลที่ 1"
+    assert typed_cmds == [
+        ["/usr/bin/wtype", "--", "STAR-CHECK-777"],
+        ["/usr/bin/wtype", "-k", "Return"],
+    ]
+    recent = store.get_recent_scans(limit=1)
+    assert len(recent) == 1
+    assert recent[0].payload == "STAR-CHECK-777"
 
     pipeline.stop()
-    api_client.close()
     store.close()

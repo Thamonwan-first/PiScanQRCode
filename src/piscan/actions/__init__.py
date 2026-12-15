@@ -1,13 +1,11 @@
-"""Post-scan actions: Web API prize claim sync, audio chimes, and GPIO trigger."""
+"""Post-scan actions: Wayland keyboard auto-type, audio chimes, and GPIO trigger."""
 
-from piscan.actions.api_client import ApiClaimResult, ApiSyncWorker, PrizeApiClient
 from piscan.actions.audio import AudioFeedback
 from piscan.actions.gpio_trigger import GpioTrigger
+from piscan.actions.keyboard import KeyboardTyper
 
 __all__ = [
-    "ApiClaimResult",
-    "ApiSyncWorker",
     "AudioFeedback",
     "GpioTrigger",
-    "PrizeApiClient",
+    "KeyboardTyper",
 ]

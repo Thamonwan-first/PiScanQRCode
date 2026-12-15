@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import logging
 import threading
@@ -10,9 +11,9 @@ from typing import Callable
 
 import numpy as np
 
-from piscan.actions.api_client import ApiSyncWorker, PrizeApiClient
 from piscan.actions.audio import AudioFeedback
 from piscan.actions.gpio_trigger import GpioTrigger
+from piscan.actions.keyboard import KeyboardTyper
 from piscan.ai.base import Detection, ObjectDetector
 from piscan.camera.base import CameraBackend
 from piscan.config import AppConfig
@@ -32,7 +33,7 @@ class PipelineStats:
     ai_backend: str
     ai_accelerated: bool
     qr_engine: str
-    pending_sync_count: int
+    keyboard_backend: str
 
 
 @dataclass(frozen=True)
@@ -45,7 +46,7 @@ class PipelineSnapshot:
 
 
 class ScannerPipeline:
-    """Coordinates Camera -> Hailo-8 ROI -> QR Decoder -> SQLite + Web API sync."""
+    """Coordinates Camera -> Hailo-8 ROI -> QR Decoder -> SQLite + Auto-Type Keyboard."""
 
     def __init__(
         self,
@@ -53,32 +54,25 @@ class ScannerPipeline:
         camera: CameraBackend,
         detector: ObjectDetector,
         store: SQLiteStore,
-        api_client: PrizeApiClient,
+        keyboard: KeyboardTyper | None = None,
         audio: AudioFeedback | None = None,
         gpio: GpioTrigger | None = None,
         on_frame: Callable[[PipelineSnapshot], None] | None = None,
         on_scan: Callable[[ScanRecord], None] | None = None,
-        on_record_updated: Callable[[ScanRecord], None] | None = None,
     ) -> None:
         self._config = config
         self._camera = camera
         self._detector = detector
         self._store = store
-        self._api_client = api_client
+        self._keyboard = keyboard or KeyboardTyper(config.keyboard)
         self._audio = audio or AudioFeedback(enabled=config.actions.beep_enabled)
         self._gpio = gpio or GpioTrigger(config.actions)
         self._decoder = QRDecoder(config.qr)
         self._dedup = ScanDeduplicator(config.qr.cooldown_seconds)
-        self._sync_worker = ApiSyncWorker(
-            store=store,
-            client=api_client,
-            config=config.api,
-            on_record_updated=self._handle_record_update,
-        )
+        self._type_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="KeyboardType")
 
         self._on_frame = on_frame
         self._on_scan = on_scan
-        self._on_record_updated = on_record_updated
 
         self._stop_event = threading.Event()
         self._paused = False
@@ -86,7 +80,6 @@ class ScannerPipeline:
         self._last_detections: list[Detection] = []
         self._last_infer_ms = 0.0
         self._frame_idx = 0
-        self._pending_sync_count = store.count_pending()
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
@@ -94,7 +87,6 @@ class ScannerPipeline:
         self._stop_event.clear()
         self._camera.start()
         self._detector.start()
-        self._sync_worker.start()
         self._thread = threading.Thread(target=self._loop, name="ScannerPipeline", daemon=True)
         self._thread.start()
 
@@ -103,7 +95,7 @@ class ScannerPipeline:
         if self._thread is not None:
             self._thread.join(timeout=3.0)
             self._thread = None
-        self._sync_worker.stop()
+        self._type_executor.shutdown(wait=True)
         self._detector.stop()
         self._camera.stop()
         self._gpio.close()
@@ -115,12 +107,10 @@ class ScannerPipeline:
         self,
         on_frame: Callable[[PipelineSnapshot], None] | None = None,
         on_scan: Callable[[ScanRecord], None] | None = None,
-        on_record_updated: Callable[[ScanRecord], None] | None = None,
     ) -> None:
         """Register UI or observer callbacks before starting the pipeline."""
         self._on_frame = on_frame
         self._on_scan = on_scan
-        self._on_record_updated = on_record_updated
 
     @property
     def is_paused(self) -> bool:
@@ -128,11 +118,6 @@ class ScannerPipeline:
 
     def trigger_autofocus(self) -> bool:
         return self._camera.trigger_autofocus()
-
-    def trigger_sync_now(self) -> None:
-        if not self._sync_worker.is_running():
-            self._sync_worker.start()
-        self._sync_worker.trigger_sync_now(force_all=True)
 
     def process_single_step(self, fps_override: float | None = None) -> PipelineSnapshot | None:
         """Execute one capture -> detect -> decode iteration (useful for deterministic tests)."""
@@ -175,7 +160,7 @@ class ScannerPipeline:
             ai_backend=self._detector.backend_name,
             ai_accelerated=self._detector.is_accelerated,
             qr_engine=self._decoder.engine_name,
-            pending_sync_count=self._pending_sync_count,
+            keyboard_backend=self._keyboard.backend_name,
         )
         snapshot = PipelineSnapshot(
             frame_rgb=pkt.frame_rgb,
@@ -189,36 +174,13 @@ class ScannerPipeline:
         return snapshot
 
     def _handle_new_qr(self, qr: QRDecodeResult) -> None:
-        initial_status = "pending" if self._config.api.enabled else "local_only"
-        record = self._store.insert_scan(
-            payload=qr.payload,
-            source_roi=qr.source_roi,
-            sync_status=initial_status,
-        )
-        if initial_status == "pending":
-            self._pending_sync_count += 1
+        record = self._store.insert_scan(payload=qr.payload, source_roi=qr.source_roi)
+        self._audio.play_success()
+        self._gpio.pulse_success()
+        if self._keyboard.is_ready:
+            self._type_executor.submit(self._keyboard.type_payload, qr.payload)
         if self._on_scan is not None:
             self._on_scan(record)
-
-        if not self._config.api.enabled:
-            self._audio.play_success()
-            self._gpio.pulse_success()
-            return
-
-        if not self._sync_worker.is_running():
-            self._sync_worker.start()
-        self._sync_worker.trigger_sync_now(force_all=False)
-
-    def _handle_record_update(self, record: ScanRecord) -> None:
-        self._pending_sync_count = self._store.count_pending()
-        if record.sync_status in {"claimed", "local_only"}:
-            self._audio.play_success()
-            self._gpio.pulse_success()
-        elif record.sync_status in {"already_claimed", "invalid"}:
-            self._audio.play_error()
-
-        if self._on_record_updated is not None:
-            self._on_record_updated(record)
 
     def _restart_camera(self) -> None:
         logger.warning("Attempting camera recovery restart...")

@@ -5,16 +5,14 @@ from __future__ import annotations
 import logging
 import time
 
-import httpx
-
-from piscan.actions.api_client import PrizeApiClient
 from piscan.actions.audio import AudioFeedback
+from piscan.actions.keyboard import KeyboardTyper
 from piscan.ai.hailo_detector import resolve_hef_path
 from piscan.ai.mock_detector import MockDetector
 from piscan.camera.base import CameraBackend, FramePacket
 from piscan.camera.mock_backend import generate_synthetic_qr_frame
 from piscan.camera.picam2_backend import Picamera2Backend, create_camera_backend
-from piscan.config import AppConfig, CameraConfig, load_config
+from piscan.config import AppConfig, CameraConfig, KeyboardConfig, load_config
 from piscan.logging_setup import setup_logging
 from piscan.pipeline.scanner_service import ScannerPipeline
 from piscan.storage.sqlite_store import SQLiteStore
@@ -22,19 +20,14 @@ from piscan.storage.sqlite_store import SQLiteStore
 
 def test_load_config_env_overrides(monkeypatch, tmp_path) -> None:
     cfg_file = tmp_path / "prod.yaml"
-    cfg_file.write_text("api:\n  url: 'http://old.local'\n", encoding="utf-8")
+    cfg_file.write_text("keyboard:\n  press_enter: false\n", encoding="utf-8")
 
     monkeypatch.setenv("PISCAN_CONFIG", str(cfg_file))
-    monkeypatch.setenv("PISCAN_API_URL", "https://prod.example.com/claim")
-    monkeypatch.setenv("PISCAN_API_TOKEN", "secret-token-123")
-    monkeypatch.setenv("PISCAN_API_KEY", "k-999")
-    monkeypatch.setenv("PISCAN_DEVICE_ID", "pi5-booth-7")
+    monkeypatch.setenv("PISCAN_DB_PATH", str(tmp_path / "custom.db"))
 
     cfg = load_config()
-    assert cfg.api.url == "https://prod.example.com/claim"
-    assert cfg.api.headers["Authorization"] == "Bearer secret-token-123"
-    assert cfg.api.headers["X-API-Key"] == "k-999"
-    assert cfg.api.device_id == "pi5-booth-7"
+    assert cfg.keyboard.press_enter is False
+    assert cfg.storage.db_path == str(tmp_path / "custom.db")
 
 
 def test_resolve_hef_path_falls_back_to_hailo8_filename(tmp_path) -> None:
@@ -85,18 +78,16 @@ def test_pipeline_recovers_after_camera_errors(tmp_path) -> None:
     cfg = AppConfig()
     cfg.camera.fps = 200
     cfg.storage.db_path = str(tmp_path / "recover.db")
-    cfg.api.enabled = False
     cfg.actions.beep_enabled = False
 
     cam = FlakyCamera()
     store = SQLiteStore(cfg.storage.db_path)
-    api_client = PrizeApiClient(cfg.api, transport=httpx.MockTransport(lambda req: httpx.Response(200)))
     pipeline = ScannerPipeline(
         config=cfg,
         camera=cam,
         detector=MockDetector(),
         store=store,
-        api_client=api_client,
+        keyboard=KeyboardTyper(KeyboardConfig(enabled=False)),
         audio=AudioFeedback(enabled=False),
     )
 
@@ -109,7 +100,6 @@ def test_pipeline_recovers_after_camera_errors(tmp_path) -> None:
             time.sleep(0.05)
     finally:
         pipeline.stop()
-        api_client.close()
         store.close()
 
     assert cam.starts >= 2

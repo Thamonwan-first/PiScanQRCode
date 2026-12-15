@@ -32,6 +32,7 @@ sudo apt install -y \
   python3-gpiozero \
   libxcb-cursor0 \
   alsa-utils \
+  wtype \
   cmake \
   g++
 
@@ -63,7 +64,6 @@ fi
 
 echo "=== [6/6] Done! ==="
 echo "Next steps:"
-echo "  1. If needed, copy config/production.yaml.example -> config/production.yaml and set api.enabled: true + api.url."
-echo "     (Or put PISCAN_API_URL / PISCAN_API_TOKEN inside .env)"
-echo "  2. Run app: source .venv/bin/activate && python -m piscan.app"
-echo "  3. Optional auto-start: cp scripts/piscan.service ~/.config/systemd/user/ && systemctl --user enable --now piscan.service"
+echo "  1. If needed, copy config/production.yaml.example -> config/production.yaml."
+echo "  2. Launch web + scanner together: bash scripts/launch_star_check.sh"
+echo "     (Or background scanner only: source .venv/bin/activate && python -m piscan.app --headless)"
