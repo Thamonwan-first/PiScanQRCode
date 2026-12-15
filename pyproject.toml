@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "piscan"
+version = "0.1.0"
+description = "Raspberry Pi 5 AI QR Code Scanner Kiosk with Hailo-8, IMX708 Mirror Mode, Portrait UI, and Web API Sync"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.24",
+    "opencv-python-headless>=4.8",
+    "PyYAML>=6.0",
+    "httpx>=0.27",
+    "PySide6>=6.6",
+    "zxing-cpp>=2.2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+piscan = "piscan.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

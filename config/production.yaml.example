@@ -1,0 +1,49 @@
+# Copy to config/production.yaml (git-ignored) and customize for the live booth.
+# Secrets can also be set via .env (PISCAN_API_URL, PISCAN_API_TOKEN, PISCAN_API_KEY, PISCAN_DEVICE_ID).
+
+display:
+  width: 480
+  height: 800
+  fullscreen: true
+  mirror_mode: true
+  show_ai_boxes: true
+
+camera:
+  backend: "picamera2"      # Enforce real IMX708 camera in production (never fall back to mock QR)
+  sensor_size: [1920, 1080]
+  preview_rotation: 0       # Set 90 / 180 / 270 if Camera Module 3 is mounted rotated
+  hw_mirror: false
+  af_mode: "continuous"
+  af_speed: "fast"
+  fps: 30
+
+hailo:
+  enabled: true
+  hef_path: "/usr/share/hailo-models/yolov8s.hef"
+  confidence_threshold: 0.40
+  target_classes: ["cell phone", "book", "laptop"]
+  crop_padding_ratio: 0.15
+  infer_every_n_frames: 2
+
+api:
+  enabled: true
+  url: "https://your-domain.com/api/prize/claim"
+  method: "POST"
+  headers: {}
+  timeout_sec: 5.0
+  device_id: "pi5-booth-01"
+  payload_field: "qr_code"
+  retry_interval_sec: 15.0
+  max_retries: 20
+  response_mapping:
+    success_field: "success"
+    status_field: "status"
+    winner_name_field: "winner_name"
+    prize_name_field: "prize_name"
+    message_field: "message"
+
+actions:
+  beep_enabled: true
+  gpio_enabled: false
+  gpio_pin_success: 17
+  gpio_pulse_sec: 1.0
