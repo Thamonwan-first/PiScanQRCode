@@ -14,11 +14,11 @@ bash scripts/setup_pi.sh
 ```
 
 ## การตั้งค่า Web API ปลายทาง (Production)
-คัดลอกไฟล์แม่แบบเพื่อแยกค่า Production ออกจาก Git:
+คัดลอกไฟล์แม่แบบเพื่อแยกค่าเครื่องจริงออกจาก Git (ถ้ายังไม่มี `config/production.yaml`):
 ```bash
 cp config/production.yaml.example config/production.yaml
 ```
-จากนั้นแก้ไข `config/production.yaml` ในส่วน `api:` เพื่อใส่เส้น API จริงของระบบ (โปรแกรมจะโหลด `config/production.yaml` อัตโนมัติถ้ามีอยู่):
+จากนั้นแก้ไข `config/production.yaml` ในส่วน `api:` เพื่อใส่เส้น API จริงของระบบ (ตั้ง `api.enabled: false` ไว้ก่อนได้เพื่อทดสอบสแกนดูผลบนจอ):
 ```yaml
 api:
   enabled: true

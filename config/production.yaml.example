@@ -1,5 +1,6 @@
-# Copy to config/production.yaml (git-ignored) and customize for the live booth.
-# Secrets can also be set via .env (PISCAN_API_URL, PISCAN_API_TOKEN, PISCAN_API_KEY, PISCAN_DEVICE_ID).
+# Template configuration for Raspberry Pi 5 QR Prize Scanner
+# Copy to config/production.yaml (git-ignored) and fill in your real API details.
+# Sensitive tokens can also be placed in .env (PISCAN_API_URL, PISCAN_API_TOKEN, PISCAN_API_KEY, PISCAN_DEVICE_ID).
 
 display:
   width: 480
@@ -7,6 +8,7 @@ display:
   fullscreen: true
   mirror_mode: true
   show_ai_boxes: true
+  window_title: "PiScan QR Prize Kiosk"
 
 camera:
   backend: "picamera2"      # Enforce real IMX708 camera in production (never fall back to mock QR)
@@ -25,14 +27,26 @@ hailo:
   crop_padding_ratio: 0.15
   infer_every_n_frames: 2
 
+qr:
+  use_zxing: true
+  use_opencv_fallback: true
+  center_reticle_ratio: 0.65
+  full_frame_every_n_frames: 5
+  cooldown_seconds: 2.5
+
+storage:
+  db_path: "data/scans.db"
+  max_history_ui: 25
+
 api:
-  enabled: true
+  enabled: false            # Set to true after entering the real API URL below (or in .env)
   url: "https://your-domain.com/api/prize/claim"
   method: "POST"
   headers: {}
   timeout_sec: 5.0
   device_id: "pi5-booth-01"
   payload_field: "qr_code"
+  extra_fields: {}
   retry_interval_sec: 15.0
   max_retries: 20
   response_mapping:

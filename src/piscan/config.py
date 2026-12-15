@@ -145,15 +145,13 @@ def _apply_env_overrides(cfg: AppConfig) -> AppConfig:
 
 
 def load_config(path: str | Path | None = None) -> AppConfig:
-    """Load configuration from YAML (env PISCAN_CONFIG -> production.yaml -> default.yaml)."""
+    """Load configuration from YAML (env PISCAN_CONFIG -> config/production.yaml)."""
     if path is None:
         env_path = os.environ.get("PISCAN_CONFIG", "").strip()
         if env_path:
             path = Path(env_path)
         elif Path("config/production.yaml").exists():
             path = Path("config/production.yaml")
-        elif Path("config/default.yaml").exists():
-            path = Path("config/default.yaml")
         else:
             return _apply_env_overrides(AppConfig())
 
