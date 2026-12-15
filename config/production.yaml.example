@@ -50,7 +50,7 @@ keyboard:
   backend: "auto"           # "auto" (CDP -> wtype -> ydotool) | "cdp" | "wtype" | "ydotool" | "none"
   press_enter: true
   esc_before_type: true     # Press Esc right before typing if a previous popup is still open
-  auto_esc_delay_sec: 3.0   # Auto-press Esc 3s after scanning to close the result popup
+  auto_esc_delay_sec: 1.5   # Auto-press Esc 1.5s after scanning to close the result popup
 
 actions:
   beep_enabled: true
