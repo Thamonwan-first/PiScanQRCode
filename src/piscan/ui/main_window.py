@@ -59,8 +59,8 @@ class MainWindow(QMainWindow):
                 | Qt.WindowType.WindowDoesNotAcceptFocus
             )
             self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-            self.setFixedSize(config.display.width, config.display.overlay_height)
-            self.move(0, 0)
+            self.setMinimumSize(320, 200)
+            self.resize(config.display.width, config.display.overlay_height)
             self._build_overlay_ui()
         else:
             self.setFixedSize(config.display.width, config.display.height)

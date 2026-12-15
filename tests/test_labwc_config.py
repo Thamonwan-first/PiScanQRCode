@@ -16,28 +16,37 @@ def _load_module():
     return mod
 
 
-def test_apply_split_rules_creates_and_updates_idempotently(tmp_path: Path) -> None:
+def test_apply_split_rules_preserves_openbox_namespace_and_touch(tmp_path: Path) -> None:
     mod = _load_module()
     rc = tmp_path / "rc.xml"
     rc.write_text(
-        "<labwc_config><keyboard><default /></keyboard></labwc_config>",
+        '<?xml version="1.0"?>\n'
+        '<openbox_config xmlns="http://openbox.org/3.4/rc">\n'
+        '  <touch deviceName="10-0038 generic ft5x06 (79)" mapToOutput="DSI-1" mouseEmulation="yes"/>\n'
+        '</openbox_config>\n',
         encoding="utf-8",
     )
 
-    mod.apply_split_rules(rc, screen_w=480, screen_h=800, top_h=400)
-    mod.apply_split_rules(rc, screen_w=480, screen_h=800, top_h=400)
+    mod.apply_split_rules(rc)
+    mod.apply_split_rules(rc)
 
     assert (tmp_path / "rc.xml.bak").exists()
-    root = ET.parse(rc).getroot()
-    assert root.find("keyboard") is not None
+    xml_text = rc.read_text(encoding="utf-8")
+    assert "ns0:" not in xml_text
+    assert 'xmlns="http://openbox.org/3.4/rc"' in xml_text
 
-    rules = root.findall("windowRules/windowRule")
-    assert len(rules) == 3
+    ns = "{http://openbox.org/3.4/rc}"
+    root = ET.parse(rc).getroot()
+    assert root.find(f"{ns}touch") is not None
+
+    rules = root.findall(f"{ns}windowRules/{ns}windowRule")
+    assert len(rules) == 4
 
     piscan_rule = next(r for r in rules if r.get("title") == "*PiScan*")
-    assert piscan_rule.find("action[@name='ResizeTo']").attrib == {"name": "ResizeTo", "width": "480", "height": "400"}
-    assert piscan_rule.find("action[@name='MoveTo']").attrib == {"name": "MoveTo", "x": "0", "y": "0"}
+    assert piscan_rule.get("serverDecoration") == "no"
+    assert piscan_rule.get("skipTaskbar") == "yes"
+    assert piscan_rule.find(f"{ns}action").attrib == {"name": "SnapToEdge", "direction": "up"}
 
     chrom_rule = next(r for r in rules if r.get("identifier") == "chromium*")
-    assert chrom_rule.find("action[@name='ResizeTo']").attrib == {"name": "ResizeTo", "width": "480", "height": "400"}
-    assert chrom_rule.find("action[@name='MoveTo']").attrib == {"name": "MoveTo", "x": "0", "y": "400"}
+    assert chrom_rule.get("serverDecoration") == "no"
+    assert chrom_rule.find(f"{ns}action").attrib == {"name": "SnapToEdge", "direction": "down"}

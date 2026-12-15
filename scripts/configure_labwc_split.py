@@ -8,31 +8,28 @@ import shutil
 import xml.etree.ElementTree as ET
 
 
+def _tag(ns: str, name: str) -> str:
+    return f"{{{ns}}}{name}" if ns else name
+
+
 def _make_rule(
+    ns: str,
     *,
-    width: int,
-    height: int,
-    x: int,
-    y: int,
+    direction: str,
     title: str | None = None,
     identifier: str | None = None,
     skip_taskbar: bool = False,
 ) -> ET.Element:
-    attrs: dict[str, str] = {}
+    attrs: dict[str, str] = {"serverDecoration": "no"}
     if identifier:
         attrs["identifier"] = identifier
     if title:
         attrs["title"] = title
-    rule = ET.Element("windowRule", attrs)
-
-    decor = ET.SubElement(rule, "serverDecoration")
-    decor.text = "no"
     if skip_taskbar:
-        skip = ET.SubElement(rule, "skipTaskbar")
-        skip.text = "yes"
+        attrs["skipTaskbar"] = "yes"
 
-    ET.SubElement(rule, "action", {"name": "ResizeTo", "width": str(width), "height": str(height)})
-    ET.SubElement(rule, "action", {"name": "MoveTo", "x": str(x), "y": str(y)})
+    rule = ET.Element(_tag(ns, "windowRule"), attrs)
+    ET.SubElement(rule, _tag(ns, "action"), {"name": "SnapToEdge", "direction": direction})
     return rule
 
 
@@ -42,38 +39,41 @@ def apply_split_rules(
     screen_h: int = 800,
     top_h: int = 400,
 ) -> None:
-    """Insert or update top/bottom split window rules in labwc rc.xml."""
+    """Insert or update top/bottom 50-50 SnapToEdge rules in labwc rc.xml."""
+    _ = (screen_w, screen_h, top_h)  # kept for CLI compatibility with launch_star_check.sh
     rc_path.parent.mkdir(parents=True, exist_ok=True)
+    ns = ""
     if rc_path.exists() and rc_path.read_text(encoding="utf-8").strip():
         backup = rc_path.with_suffix(".xml.bak")
         if not backup.exists():
             shutil.copy2(rc_path, backup)
         tree = ET.parse(rc_path)
         root = tree.getroot()
+        if root.tag.startswith("{") and "}" in root.tag:
+            ns = root.tag[1 : root.tag.index("}")]
+            ET.register_namespace("", ns)
     else:
-        root = ET.Element("labwc_config")
+        ns = "http://openbox.org/3.4/rc"
+        ET.register_namespace("", ns)
+        root = ET.Element(_tag(ns, "openbox_config"))
         tree = ET.ElementTree(root)
 
-    rules_el = root.find("windowRules")
+    rules_tag = _tag(ns, "windowRules")
+    rule_tag = _tag(ns, "windowRule")
+    rules_el = root.find(rules_tag)
     if rules_el is None:
-        rules_el = ET.SubElement(root, "windowRules")
+        rules_el = ET.SubElement(root, rules_tag)
 
     managed_titles = {"*PiScan*"}
-    managed_ids = {"chromium*", "chrome-*"}
-    for existing in list(rules_el.findall("windowRule")):
+    managed_ids = {"chromium*", "chrome-*", "webapp.slri*"}
+    for existing in list(rules_el.findall(rule_tag)):
         if existing.get("title") in managed_titles or existing.get("identifier") in managed_ids:
             rules_el.remove(existing)
 
-    bottom_h = max(200, screen_h - top_h)
-    rules_el.append(
-        _make_rule(title="*PiScan*", width=screen_w, height=top_h, x=0, y=0, skip_taskbar=True)
-    )
-    rules_el.append(
-        _make_rule(identifier="chromium*", width=screen_w, height=bottom_h, x=0, y=top_h)
-    )
-    rules_el.append(
-        _make_rule(identifier="chrome-*", width=screen_w, height=bottom_h, x=0, y=top_h)
-    )
+    rules_el.append(_make_rule(ns, title="*PiScan*", direction="up", skip_taskbar=True))
+    rules_el.append(_make_rule(ns, identifier="chromium*", direction="down"))
+    rules_el.append(_make_rule(ns, identifier="chrome-*", direction="down"))
+    rules_el.append(_make_rule(ns, identifier="webapp.slri*", direction="down"))
 
     ET.indent(tree, space="  ")
     tree.write(rc_path, encoding="utf-8", xml_declaration=True)
