@@ -48,7 +48,8 @@ class Picamera2Backend(CameraBackend):
         width, height = self._config.sensor_size
 
         video_cfg = self._picam2.create_video_configuration(
-            main={"size": (width, height), "format": "RGB888"},
+            # In Picamera2/libcamera, "BGR888" outputs true [R, G, B] bytes in memory for Qt & Hailo
+            main={"size": (width, height), "format": "BGR888"},
             transform=transform,
             buffer_count=4,
         )

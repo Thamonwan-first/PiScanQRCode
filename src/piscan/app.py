@@ -43,6 +43,25 @@ def _run_headless(cfg: AppConfig, pipeline: ScannerPipeline, store: SQLiteStore,
         store.close()
 
 
+def _configure_wayland_env() -> None:
+    """Auto-detect local Wayland compositor socket when launched from an SSH tty."""
+    if "QT_QPA_PLATFORM" in os.environ:
+        return
+    if os.environ.get("WAYLAND_DISPLAY"):
+        os.environ["QT_QPA_PLATFORM"] = "wayland"
+        return
+    if os.environ.get("DISPLAY"):
+        return
+
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    for sock in ("wayland-0", "wayland-1"):
+        if os.path.exists(os.path.join(runtime_dir, sock)):
+            os.environ["XDG_RUNTIME_DIR"] = runtime_dir
+            os.environ["WAYLAND_DISPLAY"] = sock
+            os.environ["QT_QPA_PLATFORM"] = "wayland"
+            return
+
+
 def _run_gui(
     cfg: AppConfig,
     pipeline: ScannerPipeline,
@@ -50,9 +69,7 @@ def _run_gui(
     windowed: bool,
     smoke_test: bool,
 ) -> int:
-    # Prefer native Wayland on Raspberry Pi OS Bookworm when available
-    if "QT_QPA_PLATFORM" not in os.environ and os.environ.get("XDG_SESSION_TYPE") == "wayland":
-        os.environ["QT_QPA_PLATFORM"] = "wayland"
+    _configure_wayland_env()
 
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication

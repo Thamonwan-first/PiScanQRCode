@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
+import numpy as np
 
 from piscan.pipeline.scanner_service import PipelineSnapshot
 from piscan.ui.geometry import (
@@ -59,7 +60,7 @@ class CameraPreviewWidget(QWidget):
 
     def update_snapshot(self, snapshot: PipelineSnapshot) -> None:
         self._snapshot = snapshot
-        rgb = snapshot.frame_rgb
+        rgb = np.ascontiguousarray(snapshot.frame_rgb)
         h, w, ch = rgb.shape
         bytes_per_line = ch * w
         # Store raw un-flipped RGB image so paintEvent controls mirror consistency even when paused
