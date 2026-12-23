@@ -125,8 +125,16 @@ def test_cdp_page_typer_end_to_end() -> None:
             "Input.dispatchKeyEvent",
         ]
         assert received_cdp[0]["params"]["key"] == "Escape"
+        assert "inputmode" in received_cdp[2]["params"]["expression"]
         assert received_cdp[3]["params"]["text"] == "SLRI.BADGE.001"
         assert received_cdp[4]["params"]["key"] == "Enter"
+
+        received_cdp.clear()
+        assert cdp.send_escape() is True
+        assert [c["method"] for c in received_cdp] == [
+            "Input.dispatchKeyEvent",
+            "Input.dispatchKeyEvent",
+        ]
 
         received_cdp.clear()
         assert cdp.send_escape(refocus_input=True) is True

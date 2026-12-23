@@ -110,10 +110,10 @@ class KeyboardTyper:
         return ok
 
     def send_escape(self) -> bool:
-        """Send Escape key to close the active popup and refocus the input box."""
+        """Send Escape key to close the active popup without popping up the on-screen keyboard."""
         with self._lock:
             mode = self._config.backend.lower().strip()
-            if mode in {"auto", "cdp"} and self._cdp.send_escape(refocus_input=True):
+            if mode in {"auto", "cdp"} and self._cdp.send_escape(refocus_input=False):
                 return True
             if mode != "cdp" and self._os_backend != "none" and self._os_bin is not None:
                 return self._send_os_escape()

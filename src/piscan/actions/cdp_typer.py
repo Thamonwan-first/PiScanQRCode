@@ -136,9 +136,10 @@ class _CdpSession:
         self.close()
 
 
-def _build_focus_js(selector: str, clear_before_type: bool) -> str:
+def _build_focus_js(selector: str, clear_before_type: bool, suppress_virtual_keyboard: bool = True) -> str:
     selector_json = json.dumps(selector.strip())
     clear_flag = "true" if clear_before_type else "false"
+    suppress_flag = "true" if suppress_virtual_keyboard else "false"
     return f"""
 (() => {{
   const customSel = {selector_json};
@@ -150,6 +151,7 @@ def _build_focus_js(selector: str, clear_before_type: bool) -> str:
     el = candidates.find(e => e.offsetParent !== null && !e.readOnly) || candidates[0];
   }}
   if (!el) return false;
+  if ({suppress_flag}) el.setAttribute('inputmode', 'none');
   el.focus();
   if ({clear_flag}) {{
     const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -196,7 +198,7 @@ class CdpPageTyper:
     def is_available(self) -> bool:
         return self.find_page_ws_url() is not None
 
-    def send_escape(self, refocus_input: bool = True) -> bool:
+    def send_escape(self, refocus_input: bool = False) -> bool:
         ws_url = self.find_page_ws_url()
         if not ws_url:
             return False

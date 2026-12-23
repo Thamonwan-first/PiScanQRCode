@@ -20,7 +20,7 @@ def _make_rule(
     identifier: str | None = None,
     skip_taskbar: bool = False,
 ) -> ET.Element:
-    attrs: dict[str, str] = {"serverDecoration": "no"}
+    attrs: dict[str, str] = {"serverDecoration": "yes"}
     if identifier:
         attrs["identifier"] = identifier
     if title:
@@ -74,8 +74,8 @@ def apply_split_rules(
         if existing.get("title") in managed_titles or existing.get("identifier") in managed_ids:
             rules_el.remove(existing)
 
-    rules_el.append(_make_rule(ns, title="*PiScan*", direction="up", skip_taskbar=True))
-    rules_el.append(_make_rule(ns, identifier="python*", direction="up", skip_taskbar=True))
+    rules_el.append(_make_rule(ns, title="*PiScan*", direction="up"))
+    rules_el.append(_make_rule(ns, identifier="python*", direction="up"))
     rules_el.append(_make_rule(ns, identifier="chromium*", direction="down"))
     rules_el.append(_make_rule(ns, identifier="chrome-*", direction="down"))
     rules_el.append(_make_rule(ns, identifier="webapp.slri*", direction="down"))
