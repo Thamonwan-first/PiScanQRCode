@@ -173,25 +173,36 @@ def _build_focus_js(selector: str, clear_before_type: bool, suppress_virtual_key
   const activeModals = () => [...document.querySelectorAll(modalSel)].filter(m => !baseline.has(m) && isVisible(m));
   window.__piscanPopupWatch = {{
     seq: ((window.__piscanPopupWatch && window.__piscanPopupWatch.seq) || 0) + 1,
+    armedAt: Date.now(),
     sawModal: false,
+    gonePolls: 0,
     closed: false,
+    reason: '',
     activeModals,
   }};
   if (!window.__piscanPopupListenersBound) {{
     window.__piscanPopupListenersBound = true;
     window.addEventListener('keydown', (e) => {{
       const w = window.__piscanPopupWatch;
-      if (w && !w.closed && e.key === 'Escape') w.closed = true;
+      if (w && !w.closed && e.isTrusted && e.key === 'Escape') {{
+        w.closed = true;
+        w.reason = 'escape';
+      }}
     }}, true);
     document.addEventListener('click', (e) => {{
       const w = window.__piscanPopupWatch;
       if (!w || w.closed || w.sawModal) return;
+      if (!e.isTrusted || e.detail === 0) return;
+      if (Date.now() - w.armedAt < 350) return;
       const target = e.target && e.target.closest
-        ? e.target.closest('button, [role="button"], input[type="button"], input[type="submit"], a.btn, [class*="close"], [data-dismiss], [data-bs-dismiss]')
+        ? e.target.closest('button, [role="button"], input[type="button"], a.btn, [class*="close"], [data-dismiss], [data-bs-dismiss]')
         : null;
       if (target) {{
         setTimeout(() => {{
-          if (w === window.__piscanPopupWatch && w.activeModals().length === 0) w.closed = true;
+          if (w === window.__piscanPopupWatch && w.activeModals().length === 0) {{
+            w.closed = true;
+            w.reason = 'button-click';
+          }}
         }}, 80);
       }}
     }}, true);
@@ -205,17 +216,23 @@ def _build_popup_poll_js() -> str:
     return """
 (() => {
   const w = window.__piscanPopupWatch;
-  if (!w || w.closed) return true;
+  if (!w) return { closed: true, reason: 'navigated' };
+  if (w.closed) return { closed: true, reason: w.reason || 'event' };
   const openCount = w.activeModals ? w.activeModals().length : 0;
   if (openCount > 0) {
     w.sawModal = true;
-    return false;
+    w.gonePolls = 0;
+    return { closed: false, reason: 'modal-open' };
   }
   if (w.sawModal) {
-    w.closed = true;
-    return true;
+    w.gonePolls = (w.gonePolls || 0) + 1;
+    if (w.gonePolls >= 2) {
+      w.closed = true;
+      w.reason = 'modal-closed';
+      return { closed: true, reason: 'modal-closed' };
+    }
   }
-  return false;
+  return { closed: false, reason: 'waiting' };
 })()
 """
 
@@ -322,14 +339,22 @@ class CdpPageTyper:
                         {"expression": poll_js, "returnByValue": True},
                     )
                     if "exceptionDetails" in res.get("result", {}):
+                        logger.warning("CDP popup poll JS exception; releasing scan gate.")
                         return False
-                    closed = bool(res.get("result", {}).get("result", {}).get("value", False))
+                    val = res.get("result", {}).get("result", {}).get("value", False)
+                    if isinstance(val, dict):
+                        closed = bool(val.get("closed", False))
+                        reason = str(val.get("reason", "unknown"))
+                    else:
+                        closed = bool(val)
+                        reason = "poll"
                     if closed:
+                        logger.info("Web popup wait finished (%s); ready for next scan.", reason)
                         return True
                     cancel_event.wait(poll_interval)
                 return False
         except Exception as exc:
-            logger.debug("CDP wait_until_popup_closed ended: %s", exc)
+            logger.warning("CDP wait_until_popup_closed ended: %s", exc)
             return False
 
     @staticmethod

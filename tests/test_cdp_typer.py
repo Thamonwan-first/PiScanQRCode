@@ -208,7 +208,12 @@ def test_cdp_wait_until_popup_closed_and_cancel() -> None:
                         closed = poll_count >= 3
                         _send_unmasked_text(
                             conn,
-                            json.dumps({"id": cmd["id"], "result": {"result": {"value": closed}}}),
+                            json.dumps(
+                                {
+                                    "id": cmd["id"],
+                                    "result": {"result": {"value": {"closed": closed, "reason": "modal-closed" if closed else "waiting"}}},
+                                }
+                            ),
                         )
 
     thread = threading.Thread(target=serve, daemon=True)
