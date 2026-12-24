@@ -40,6 +40,7 @@ class KeyboardTyper:
         self._timer_lock = threading.Lock()
         self._esc_timer: threading.Timer | None = None
         self._closed = False
+        self._last_used_cdp = False
         self._os_backend, self._os_bin = self._resolve_os_backend(config.backend)
 
     def _resolve_os_backend(self, requested: str) -> tuple[str, str | None]:
@@ -93,6 +94,7 @@ class KeyboardTyper:
         self._cancel_auto_esc()
 
         ok = False
+        used_cdp = False
         with self._lock:
             mode = self._config.backend.lower().strip()
             if mode in {"auto", "cdp"}:
@@ -101,13 +103,22 @@ class KeyboardTyper:
                     press_enter=self._config.press_enter,
                     esc_before_type=self._config.esc_before_type,
                 )
+                used_cdp = ok
 
             if not ok and mode != "cdp" and self._os_backend != "none" and self._os_bin is not None:
                 ok = self._type_with_os_backend(text)
 
+            self._last_used_cdp = used_cdp
+
         if ok and self._config.auto_esc_delay_sec > 0:
             self._schedule_auto_esc()
         return ok
+
+    def wait_until_popup_closed(self, cancel_event: threading.Event, poll_interval: float = 0.2) -> bool:
+        """Wait for the Chromium popup to close when the last payload was sent via CDP."""
+        if not self._config.wait_for_popup_close or not self._last_used_cdp:
+            return False
+        return self._cdp.wait_until_popup_closed(cancel_event, poll_interval=poll_interval)
 
     def send_escape(self) -> bool:
         """Send Escape key to close the active popup without popping up the on-screen keyboard."""

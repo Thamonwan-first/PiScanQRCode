@@ -8,6 +8,7 @@ import logging
 import os
 import socket
 import struct
+import threading
 import time
 from typing import Any
 from urllib.parse import urlparse
@@ -160,8 +161,62 @@ def _build_focus_js(selector: str, clear_before_type: bool, suppress_virtual_key
     else el.value = '';
     el.dispatchEvent(new Event('input', {{ bubbles: true }}));
   }}
+  const modalSel = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"], .swal2-container, .swal-overlay, .modal.show, .modal.in, [class*="modal"], [class*="popup"], [class*="dialog"]';
+  const isVisible = (m) => {{
+    if (!m || !m.isConnected) return false;
+    const st = window.getComputedStyle(m);
+    if (!st || st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
+    const r = m.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }};
+  const baseline = new WeakSet([...document.querySelectorAll(modalSel)].filter(isVisible));
+  const activeModals = () => [...document.querySelectorAll(modalSel)].filter(m => !baseline.has(m) && isVisible(m));
+  window.__piscanPopupWatch = {{
+    seq: ((window.__piscanPopupWatch && window.__piscanPopupWatch.seq) || 0) + 1,
+    sawModal: false,
+    closed: false,
+    activeModals,
+  }};
+  if (!window.__piscanPopupListenersBound) {{
+    window.__piscanPopupListenersBound = true;
+    window.addEventListener('keydown', (e) => {{
+      const w = window.__piscanPopupWatch;
+      if (w && !w.closed && e.key === 'Escape') w.closed = true;
+    }}, true);
+    document.addEventListener('click', (e) => {{
+      const w = window.__piscanPopupWatch;
+      if (!w || w.closed || w.sawModal) return;
+      const target = e.target && e.target.closest
+        ? e.target.closest('button, [role="button"], input[type="button"], input[type="submit"], a.btn, [class*="close"], [data-dismiss], [data-bs-dismiss]')
+        : null;
+      if (target) {{
+        setTimeout(() => {{
+          if (w === window.__piscanPopupWatch && w.activeModals().length === 0) w.closed = true;
+        }}, 80);
+      }}
+    }}, true);
+  }}
   return true;
 }})()
+"""
+
+
+def _build_popup_poll_js() -> str:
+    return """
+(() => {
+  const w = window.__piscanPopupWatch;
+  if (!w || w.closed) return true;
+  const openCount = w.activeModals ? w.activeModals().length : 0;
+  if (openCount > 0) {
+    w.sawModal = true;
+    return false;
+  }
+  if (w.sawModal) {
+    w.closed = true;
+    return true;
+  }
+  return false;
+})()
 """
 
 
@@ -247,6 +302,34 @@ class CdpPageTyper:
                 return True
         except Exception as exc:
             logger.warning("CDP type_payload failed: %s", exc)
+            return False
+
+    def wait_until_popup_closed(
+        self,
+        cancel_event: threading.Event,
+        poll_interval: float = 0.2,
+    ) -> bool:
+        """Block until the web result popup closes (click/Esc), cancel_event is set, or CDP disconnects."""
+        ws_url = self.find_page_ws_url()
+        if not ws_url:
+            return False
+        poll_js = _build_popup_poll_js()
+        try:
+            with _CdpSession(ws_url) as cdp:
+                while not cancel_event.is_set():
+                    res = cdp.call(
+                        "Runtime.evaluate",
+                        {"expression": poll_js, "returnByValue": True},
+                    )
+                    if "exceptionDetails" in res.get("result", {}):
+                        return False
+                    closed = bool(res.get("result", {}).get("result", {}).get("value", False))
+                    if closed:
+                        return True
+                    cancel_event.wait(poll_interval)
+                return False
+        except Exception as exc:
+            logger.debug("CDP wait_until_popup_closed ended: %s", exc)
             return False
 
     @staticmethod

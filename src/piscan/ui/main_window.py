@@ -44,6 +44,7 @@ class MainWindow(QMainWindow):
         self._overlay_mode = config.display.overlay_mode and not windowed
         self._last_ai_badge_cls = ""
         self._last_kbd_badge_cls = ""
+        self._last_waiting_for_close = False
 
         self.setWindowTitle(config.display.window_title)
         self.setStyleSheet(KIOSK_QSS)
@@ -230,6 +231,15 @@ class MainWindow(QMainWindow):
                 self._kbd_badge.setProperty("class", kbd_cls)
                 self._kbd_badge.style().polish(self._kbd_badge)
 
+            if st.waiting_for_close != self._last_waiting_for_close:
+                self._last_waiting_for_close = st.waiting_for_close
+                self._update_pause_button(self._pipeline.is_paused or st.waiting_for_close)
+                if self._result_card is None:
+                    if st.waiting_for_close:
+                        self._last_qr_lbl.setText("ปิดผลบนเว็บเพื่อสแกนคนถัดไป")
+                    elif not self._pipeline.is_paused:
+                        self._last_qr_lbl.setText("พร้อมสแกนคนถัดไป")
+
     def _on_scan_ui(self, record: ScanRecord) -> None:
         self._preview.trigger_flash("claimed")
         if self._result_card is not None:
@@ -253,12 +263,33 @@ class MainWindow(QMainWindow):
     def _on_preview_tapped(self) -> None:
         self._pipeline.trigger_autofocus()
 
+    def _update_pause_button(self, paused_or_waiting: bool) -> None:
+        self._pause_btn.setText("สแกนต่อ" if paused_or_waiting else ("พัก" if self._overlay_mode else "พักสแกน"))
+        self._pause_btn.setProperty("active", "true" if paused_or_waiting else "false")
+        self._pause_btn.style().polish(self._pause_btn)
+
     def _toggle_pause(self) -> None:
+        if self._pipeline.is_waiting_for_close:
+            self._pipeline.resume_scanning()
+            self._last_waiting_for_close = False
+            self._update_pause_button(False)
+            if self._result_card is None:
+                self._last_qr_lbl.setText("พร้อมสแกนคนถัดไป")
+            return
         paused = not self._pipeline.is_paused
         self._pipeline.set_paused(paused)
-        self._pause_btn.setText("สแกนต่อ" if paused else ("พัก" if self._overlay_mode else "พักสแกน"))
-        self._pause_btn.setProperty("active", "true" if paused else "false")
-        self._pause_btn.style().polish(self._pause_btn)
+        self._update_pause_button(paused)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() == Qt.Key.Key_Escape and self._pipeline.is_waiting_for_close:
+            self._pipeline.resume_scanning()
+            self._last_waiting_for_close = False
+            self._update_pause_button(False)
+            if self._result_card is None:
+                self._last_qr_lbl.setText("พร้อมสแกนคนถัดไป")
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def _toggle_mirror(self) -> None:
         self._mirror_mode = not self._mirror_mode

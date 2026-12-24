@@ -64,8 +64,9 @@ class KeyboardConfig:
     enabled: bool = True
     backend: str = "auto"  # "auto" | "cdp" | "wtype" | "ydotool" | "none"
     press_enter: bool = True
-    esc_before_type: bool = True
-    auto_esc_delay_sec: float = 1.5
+    esc_before_type: bool = False
+    auto_esc_delay_sec: float = 0.0
+    wait_for_popup_close: bool = True
 
 
 @dataclass

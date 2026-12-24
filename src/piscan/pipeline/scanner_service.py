@@ -34,6 +34,7 @@ class PipelineStats:
     ai_accelerated: bool
     qr_engine: str
     keyboard_backend: str
+    waiting_for_close: bool = False
 
 
 @dataclass(frozen=True)
@@ -75,7 +76,9 @@ class ScannerPipeline:
         self._on_scan = on_scan
 
         self._stop_event = threading.Event()
+        self._wait_cancel_event = threading.Event()
         self._paused = False
+        self._waiting_for_close = False
         self._thread: threading.Thread | None = None
         self._last_detections: list[Detection] = []
         self._last_infer_ms = 0.0
@@ -92,6 +95,8 @@ class ScannerPipeline:
 
     def stop(self) -> None:
         self._stop_event.set()
+        self._waiting_for_close = False
+        self._wait_cancel_event.set()
         if self._thread is not None:
             self._thread.join(timeout=3.0)
             self._thread = None
@@ -103,6 +108,15 @@ class ScannerPipeline:
 
     def set_paused(self, paused: bool) -> None:
         self._paused = paused
+        if not paused:
+            self._waiting_for_close = False
+            self._wait_cancel_event.set()
+
+    def resume_scanning(self) -> None:
+        """Clear manual pause and any active post-scan popup wait so scanning resumes."""
+        self._paused = False
+        self._waiting_for_close = False
+        self._wait_cancel_event.set()
 
     def set_callbacks(
         self,
@@ -117,6 +131,10 @@ class ScannerPipeline:
     def is_paused(self) -> bool:
         return self._paused
 
+    @property
+    def is_waiting_for_close(self) -> bool:
+        return self._waiting_for_close
+
     def trigger_autofocus(self) -> bool:
         return self._camera.trigger_autofocus()
 
@@ -130,7 +148,7 @@ class ScannerPipeline:
         detections: list[Detection] = self._last_detections
         qr_results: list[QRDecodeResult] = []
 
-        if not self._paused:
+        if not self._paused and not self._waiting_for_close:
             infer_interval = max(1, int(self._config.hailo.infer_every_n_frames))
             if self._frame_idx % infer_interval == 1 or infer_interval == 1:
                 t0 = time.perf_counter()
@@ -152,6 +170,8 @@ class ScannerPipeline:
             for qr in qr_results:
                 if self._dedup.should_accept(qr.payload):
                     self._handle_new_qr(qr)
+                    if self._waiting_for_close:
+                        break
 
         stats = PipelineStats(
             fps=fps_override if fps_override is not None else float(self._config.camera.fps),
@@ -162,6 +182,7 @@ class ScannerPipeline:
             ai_accelerated=self._detector.is_accelerated,
             qr_engine=self._decoder.engine_name,
             keyboard_backend=self._keyboard.backend_name,
+            waiting_for_close=self._waiting_for_close,
         )
         snapshot = PipelineSnapshot(
             frame_rgb=pkt.frame_rgb,
@@ -179,9 +200,22 @@ class ScannerPipeline:
         self._audio.play_success()
         self._gpio.pulse_success()
         if self._keyboard.is_ready:
-            self._type_executor.submit(self._keyboard.type_payload, qr.payload)
+            if self._config.keyboard.wait_for_popup_close:
+                self._wait_cancel_event.clear()
+                self._waiting_for_close = True
+            self._type_executor.submit(self._dispatch_keyboard_and_wait, qr.payload)
         if self._on_scan is not None:
             self._on_scan(record)
+
+    def _dispatch_keyboard_and_wait(self, payload: str) -> None:
+        try:
+            if self._stop_event.is_set():
+                return
+            ok = self._keyboard.type_payload(payload)
+            if ok and self._config.keyboard.wait_for_popup_close and not self._stop_event.is_set():
+                self._keyboard.wait_until_popup_closed(self._wait_cancel_event)
+        finally:
+            self._waiting_for_close = False
 
     def _restart_camera(self) -> None:
         logger.warning("Attempting camera recovery restart...")

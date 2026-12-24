@@ -49,8 +49,9 @@ keyboard:
   enabled: true             # Auto-type decoded QR payload into web input box
   backend: "auto"           # "auto" (CDP -> wtype -> ydotool) | "cdp" | "wtype" | "ydotool" | "none"
   press_enter: true
-  esc_before_type: true     # Press Esc right before typing if a previous popup is still open
-  auto_esc_delay_sec: 1.5   # Auto-press Esc 1.5s after scanning to close the result popup
+  esc_before_type: false    # Let staff close web popups manually instead of auto-pressing Esc
+  auto_esc_delay_sec: 0     # Keep 0 so popups stay open until staff close them on the web page
+  wait_for_popup_close: true # Pause scanning after each QR until staff close the web popup (or tap "สแกนต่อ")
 
 actions:
   beep_enabled: true

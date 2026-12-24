@@ -126,6 +126,7 @@ def test_cdp_page_typer_end_to_end() -> None:
         ]
         assert received_cdp[0]["params"]["key"] == "Escape"
         assert "inputmode" in received_cdp[2]["params"]["expression"]
+        assert "__piscanPopupWatch" in received_cdp[2]["params"]["expression"]
         assert received_cdp[3]["params"]["text"] == "SLRI.BADGE.001"
         assert received_cdp[4]["params"]["key"] == "Enter"
 
@@ -143,6 +144,83 @@ def test_cdp_page_typer_end_to_end() -> None:
             "Input.dispatchKeyEvent",
             "Runtime.evaluate",
         ]
+    finally:
+        stop.set()
+        thread.join(timeout=2.0)
+        srv.close()
+
+
+def test_cdp_wait_until_popup_closed_and_cancel() -> None:
+    poll_count = 0
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(4)
+    port = srv.getsockname()[1]
+    stop = threading.Event()
+
+    def serve() -> None:
+        nonlocal poll_count
+        srv.settimeout(0.2)
+        while not stop.is_set():
+            try:
+                conn, _ = srv.accept()
+            except TimeoutError:
+                continue
+            with conn:
+                req = bytearray()
+                while b"\r\n\r\n" not in req:
+                    chunk = conn.recv(1024)
+                    if not chunk:
+                        break
+                    req.extend(chunk)
+                req_text = req.decode("ascii", errors="ignore")
+                if req_text.startswith("GET /json/list "):
+                    targets = [
+                        {
+                            "type": "page",
+                            "url": "https://webapp.slri.or.th/newyear2027/Administrator/star-check",
+                            "webSocketDebuggerUrl": f"ws://127.0.0.1:{port}/devtools/page/1",
+                        }
+                    ]
+                    body = json.dumps(targets).encode("utf-8")
+                    conn.sendall(
+                        f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode("ascii")
+                        + body
+                    )
+                elif "Upgrade: websocket" in req_text:
+                    key = ""
+                    for line in req_text.splitlines():
+                        if line.lower().startswith("sec-websocket-key:"):
+                            key = line.split(":", 1)[1].strip()
+                    accept = base64.b64encode(hashlib.sha1((key + _WS_GUID).encode("ascii")).digest()).decode("ascii")
+                    conn.sendall(
+                        f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n".encode("ascii")
+                    )
+                    while not stop.is_set():
+                        try:
+                            opcode, msg_txt = _recv_masked_text(conn)
+                        except EOFError:
+                            break
+                        if opcode == 0x8:
+                            break
+                        cmd = json.loads(msg_txt)
+                        poll_count += 1
+                        closed = poll_count >= 3
+                        _send_unmasked_text(
+                            conn,
+                            json.dumps({"id": cmd["id"], "result": {"result": {"value": closed}}}),
+                        )
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        cdp = CdpPageTyper(WebConfig(cdp_port=port))
+        cancel = threading.Event()
+        assert cdp.wait_until_popup_closed(cancel, poll_interval=0.01) is True
+        assert poll_count == 3
+
+        cancel.set()
+        assert cdp.wait_until_popup_closed(cancel, poll_interval=0.01) is False
     finally:
         stop.set()
         thread.join(timeout=2.0)
